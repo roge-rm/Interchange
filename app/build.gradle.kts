@@ -37,6 +37,8 @@ android {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "4.1.2"
+            // CMake staging follows the build folder (interchange.buildRoot).
+            buildStagingDirectory = layout.buildDirectory.dir("cxx").get().asFile
         }
     }
 

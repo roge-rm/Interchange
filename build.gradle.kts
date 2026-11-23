@@ -6,3 +6,13 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.compose.multiplatform) apply false
 }
+
+// interchange.buildRoot in ~/.gradle/gradle.properties moves every module's build
+// folder there, one folder per checkout. Without it everything builds in the
+// usual place. The root build/ (renders, release/) stays where it is.
+providers.gradleProperty("interchange.buildRoot").orNull?.let { root ->
+    val base = File(root, rootDir.name)
+    subprojects {
+        layout.buildDirectory.set(File(base, path.removePrefix(":").replace(':', '/')))
+    }
+}
