@@ -75,12 +75,12 @@ Android and desktop players on your network find it by themselves. In the browse
 
 ## Installing
 
-See [GitHub releases](https://github.com/roge-rm/Interchange/releases/latest) for published downloads. Desktop and browser builds are planned for 0.16.0.
+See [GitHub releases](https://github.com/roge-rm/Interchange/releases/latest) for downloads. Desktop and browser builds are available from 0.16.0.
 
 - **Android** needs Android 8.1 or newer and OpenGL ES 3.0. Download the signed APK or add [my F-Droid repo](https://hunke.ws/fdroid/repo).
-- **Linux** needs OpenGL 4.2. Install the Debian package or make the AppImage executable and open it. Both are built for x86-64 and ARM64.
+- **Linux** needs OpenGL 4.2. Install the Debian package or make the AppImage executable and open it. Both are built for x86-64 and ARM64. The Debian package is also in [my apt repo](https://hunke.ws/apt/).
 - **Windows** needs an x64 system and OpenGL 4.2. Run the installer or extract the portable zip and open Interchange.
-- **Browser** needs WebGL2 and WebAssembly garbage collection (WasmGC) support. Serve the extracted browser build over HTTP for local testing or HTTPS when hosting it online.
+- **Browser** needs WebGL2 and WebAssembly garbage collection (WasmGC) support. [Play online](https://hunke.ws/fdroid/play/interchange/) or serve the extracted browser build over HTTP for local testing or HTTPS when hosting it online.
 
 ## Building it
 
