@@ -3,7 +3,8 @@ package com.rm.interchange.server
 import com.rm.interchange.net.Beacon
 import com.rm.interchange.net.ChatEvent
 import com.rm.interchange.net.CompanyInfo
-import com.rm.interchange.net.Connection
+import com.rm.interchange.net.WireConnection
+import com.rm.interchange.net.WebSocketListener
 import com.rm.interchange.net.Heartbeat
 import com.rm.interchange.net.LanDiscovery
 import com.rm.interchange.net.Listener
@@ -43,31 +44,32 @@ import java.util.concurrent.atomic.AtomicInteger
  * Network threads only read and pass things on; everything touching the world
  * runs on the game thread.
  */
-class Host(
+actual class Host actual constructor(
     private val runner: GameThread,
     /** The game's name, as players see it in the list. */
-    val name: String,
-    port: Int = LanDiscovery.GAME_PORT,
+    actual val name: String,
+    port: Int,
     /** Needed to join, or empty for none. */
-    private val password: String = "",
-    private val hostName: String = "",
-    private val hostCompany: Int = 0,
+    private val password: String,
+    private val hostName: String,
+    private val hostCompany: Int,
     /** Players' companies nobody has played yet, given out first to new players. */
-    free: List<Int> = emptyList(),
+    free: List<Int>,
     /** The company each client last played, from before the server was last stopped. */
-    claimed: Map<String, Int> = emptyMap(),
+    claimed: Map<String, Int>,
     /** Each company's password, as [hash] makes it, from before the server was last stopped. */
-    passwords: Map<Int, String> = emptyMap(),
+    passwords: Map<Int, String>,
     /** Whether to announce the game on the local network. */
-    private val announce: Boolean = true,
+    private val announce: Boolean,
     /** The zip of a pack, for players who haven't got it; null if there's none. Called off the game thread. */
-    private val packBytes: (PackRef) -> ByteArray? = { null },
+    private val packBytes: (PackRef) -> ByteArray?,
     /** How often players are pinged and how long one can go quiet before they're let go. */
-    beat: Heartbeat = Heartbeat(),
+    beat: Heartbeat,
     /** Bytes waiting to go to a player before they're let go; lower in tests. */
-    private val maxBacklog: Long = MAX_BACKLOG,
+    private val maxBacklog: Long,
+    webSocketPort: Int?,
 ) {
-    private class Session(val connection: Connection) {
+    private class Session(val connection: WireConnection) {
         @Volatile var name = ""
         @Volatile var client = ""
         @Volatile var company = -1
@@ -96,48 +98,57 @@ class Host(
     val passwordsNow: Map<Int, String> get() = HashMap(passwords)
 
     /** The companies players can play, as last sent to everyone. */
-    @Volatile var companies: List<CompanyInfo> = emptyList()
-        private set
+    @Volatile private var currentCompanies: List<CompanyInfo> = emptyList()
+    actual val companies: List<CompanyInfo> get() = currentCompanies
     private val free = ArrayList(free)
     /** Slots promised to new companies whose commands haven't run yet, with the frame each runs in. */
     private val promised = HashMap<Int, Long>()
     /** The last frame a company is renamed or given a new insignia in, so the companies are sent again once it's run; -1 if none. Game thread only. */
     private var renamedIn = -1L
     private val listener = Listener(port, beat, ::connected)
+    private val webSocket = try {
+        webSocketPort?.let { WebSocketListener(it, beat, ::connected) }
+    } catch (e: Exception) {
+        listener.close()
+        throw e
+    }
+    actual val webSocketPort: Int? get() = webSocket?.port
     private val id = UUID.randomUUID().toString()
     /** Packs being sent now, each on a thread of its own. */
     private val senders = AtomicInteger()
     @Volatile private var closed = false
 
     /** Something to say about what's happening, for the log. */
-    var log: (String) -> Unit = {}
+    actual var log: (String) -> Unit = {}
 
-    val port get() = listener.port
+    actual val port get() = listener.port
 
     /** Who's playing now, the host first. */
-    val players: List<Player>
+    actual val players: List<Player>
         get() = (if (hostCompany >= 0 || hostName.isNotEmpty()) listOf(Player(hostName, hostCompany)) else emptyList()) +
             sessions.filter { it.joined }.map { Player(it.name, it.company) }
 
-    @Volatile var chat: List<ChatLine> = emptyList()
-        private set
+    @Volatile private var recentChat: List<ChatLine> = emptyList()
+    actual val chat: List<ChatLine> get() = recentChat
 
-    fun start() {
+    actual fun start() {
         runner.onGameThread { g -> g.broadcast = ::broadcast }
         sendPlayers()
         listener.start()
+        webSocket?.start()
         if (announce) LanDiscovery.announce({ closed }) {
             val w = runner.game?.world
             Beacon(name, port, players.size, Wire.PROTOCOL, password.isNotEmpty(), id,
                 w?.let { Calendar.year(it.startYear, runner.day) } ?: 0, w?.width ?: 0)
         }
-        log("Hosting $name on port $port")
+        log("Hosting $name on port $port" + (webSocketPort?.let { ", WebSocket on $it" } ?: ""))
     }
 
     /** Closes the game, telling everyone in why: [Reject.CLOSED], or [Reject.RESTARTING] for a new game they can join. */
-    fun stop(reason: Int = Reject.CLOSED) {
-        closed = true
+    actual fun stop(reason: Int) {
+        synchronized(sessions) { closed = true }
         listener.close()
+        webSocket?.close()
         for (s in sessions) {
             if (s.joined) s.connection.send(Message.Rejected(reason))
             s.connection.close("server closed")
@@ -146,18 +157,18 @@ class Host(
     }
 
     /** Says [text] to everyone, from the host, or as [from] with no company. */
-    fun say(text: String, from: String? = null) {
+    actual fun say(text: String, from: String?) {
         tell(if (from != null) Message.Chat(from, -1, text.take(CHAT_MOST)) else Message.Chat(hostName, hostCompany, text.take(CHAT_MOST)))
     }
 
     /** Keeps [m] and sends it to everyone in, in the same order for all. */
     @Synchronized private fun tell(m: Message.Chat) {
-        chat = (chat + ChatLine(m.name, m.company, m.text, m.event)).takeLast(Remote.CHAT_KEPT)
+        recentChat = (recentChat + ChatLine(m.name, m.company, m.text, m.event)).takeLast(Remote.CHAT_KEPT)
         for (s in sessions) if (s.joined) s.connection.send(m)
     }
 
     /** Sets the password for [company], or clears it if [password] is empty. */
-    fun lock(company: Int, password: String) {
+    actual fun lock(company: Int, password: String) {
         if (company < 0) return
         if (password.isEmpty()) passwords.remove(company)
         else {
@@ -178,13 +189,15 @@ class Host(
         return true
     }
 
-    private fun connected(c: Connection) {
-        if (closed || sessions.size >= MAX_CONNECTIONS) return c.close("full")
-        val s = Session(c)
-        c.onMessage = { m -> take(s, m) }
-        c.onClosed = { why -> left(s, why) }
-        sessions += s
-        c.start()
+    private fun connected(c: WireConnection) {
+        synchronized(sessions) {
+            if (closed || sessions.size >= MAX_CONNECTIONS) return c.cut()
+            val s = Session(c)
+            c.onMessage = { m -> take(s, m) }
+            c.onClosed = { why -> left(s, why) }
+            sessions += s
+            c.start()
+        }
     }
 
     private fun take(s: Session, m: Message) {
@@ -405,17 +418,17 @@ class Host(
     /** Sends who's playing and the companies to everyone in, from the game thread where the world can be read. */
     private fun sendPlayers() = runner.onGameThread { g ->
         val m = Message.Players(players, companiesOf(g.world))
-        companies = m.companies
+        currentCompanies = m.companies
         for (s in sessions) if (s.joined) s.connection.send(m)
     }
 
-    companion object {
+    actual companion object {
         const val MAX_PLAYERS = 16
         /** Connections at once, joined or not. */
         const val MAX_CONNECTIONS = 32
-        const val NAME_MOST = 24
-        const val CHAT_MOST = 300
-        const val PASSWORD_MOST = 64
+        actual const val NAME_MOST = 24
+        actual const val CHAT_MOST = 300
+        actual const val PASSWORD_MOST = 64
         /** Bytes of a pack sent in each message. */
         const val PACK_PART = 1 shl 20
         /** Packs sent at once, to different players. */

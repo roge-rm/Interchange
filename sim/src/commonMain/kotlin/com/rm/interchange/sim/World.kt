@@ -15,6 +15,9 @@ package com.rm.interchange.sim
  * [roster] is what can run on the track, from the game's content packs.
  */
 class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boolean = true) {
+    // The browser keeps its draw cache with the world.
+    internal var drawCurves: CarCurves? = null
+
     /** The cargo in play, ids 0 until this; arrays by cargo run to [Cargo.MAX]. The future cargo only with [NewGame.future]. */
     val cargoCount = roster.cargoCount(settings.future)
     /** How the world was made; only its start year can change, in the editor before the first day's run. */

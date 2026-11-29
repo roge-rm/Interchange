@@ -1,0 +1,13 @@
+Package: interchange
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: Dan Hunke <14335001+roge-rm@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: openjdk-21-jre | java21-runtime, libc6 (>= 2.34), libstdc++6, libgcc-s1, libgl1
+Recommends: libpulse0, libasound2t64
+Section: games
+Priority: optional
+Homepage: https://github.com/roge-rm/Interchange
+Description: transport simulation game
+ Move goods and people by rail, road, water and air. Build transport
+ networks, play against computer rivals or run a company with other players.

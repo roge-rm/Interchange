@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Interchange
+GenericName=Transport game
+Comment=Move goods and people by rail, road, water and air
+Exec=interchange
+Icon=interchange
+Terminal=false
+Categories=Game;Simulation;
+Keywords=transport;rail;road;water;air;
+StartupWMClass=com-rm-interchange-desktop-MainKt

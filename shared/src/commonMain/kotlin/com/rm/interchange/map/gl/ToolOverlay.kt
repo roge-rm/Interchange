@@ -1,5 +1,8 @@
 package com.rm.interchange.map.gl
 
+import com.rm.interchange.platform.PlatformLock
+import com.rm.interchange.platform.threadValue
+import com.rm.interchange.platform.withLock
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Canvas
@@ -12,9 +15,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.rm.interchange.map.View
 import com.rm.interchange.map.ViewAt
 import com.rm.interchange.map.sameImage
-import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.Volatile
-import kotlin.concurrent.withLock
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -71,11 +72,11 @@ internal class OverlayPlace(val at: ViewAt, val width: Int, val height: Int, val
         /** How long a new zoom holds still before the image is drawn again at it. */
         const val ZOOM_HELD_MILLIS = 150L
 
-        private val view = ThreadLocal.withInitial { View(1, 1) }
+        private val view = threadValue { View(1, 1) }
 
-        private fun originX(at: ViewAt, w: Int): Float = view.get().let { it.moveTo(at); it.screenX(0f, 0f, w.toFloat()) }
+        private fun originX(at: ViewAt, w: Int): Float = view().let { it.moveTo(at); it.screenX(0f, 0f, w.toFloat()) }
 
-        private fun originY(at: ViewAt, h: Int): Float = view.get().let { it.moveTo(at); it.screenY(0f, 0f, 0f, h.toFloat()) }
+        private fun originY(at: ViewAt, h: Int): Float = view().let { it.moveTo(at); it.screenY(0f, 0f, 0f, h.toFloat()) }
     }
 }
 
@@ -102,7 +103,7 @@ internal class ToolOverlay(
     private val same: (ImageBitmap, ImageBitmap) -> Boolean = ::sameImage,
     private val paint: (ImageBitmap, Density, LayoutDirection, DrawScope.() -> Unit) -> Unit = ::paintInto,
 ) {
-    private val lock = ReentrantLock()
+    private val lock = PlatformLock()
     private var pending: OverlayShot? = null
     private var busy: ImageBitmap? = null
     private val pool = ArrayList<ImageBitmap>()
@@ -181,7 +182,7 @@ internal class ToolOverlay(
 
     /** From the GL thread: the newest image not yet taken, or null; it's read till [taken]. */
     fun take(): OverlayShot? = lock.withLock {
-        val s = pending ?: return null
+        val s = pending ?: return@withLock null
         pending = null
         busy = s.image
         s

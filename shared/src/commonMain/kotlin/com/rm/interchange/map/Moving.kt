@@ -211,7 +211,7 @@ internal fun DrawScope.drawMoving(world: World, view: View, sheets: Sheets, movi
                 var cx = x
                 var cy = y
                 while (!down && world.inside(cx, cy) && world.crossing(world.index(cx, cy))) {
-                    if (lit.binarySearch(world.index(cx, cy)) >= 0) down = true
+                    if (lit.containsSorted(world.index(cx, cy))) down = true
                     if (alongX) cx += dir else cy += dir
                 }
             }
@@ -770,6 +770,19 @@ private fun Pen.drawCrossingGate(it: FloatArray, hw: Float) {
         if (on) circle(Color(0x60ff3020), 3.2f * u, lx, ly)
         circle(if (on) Color(0xffff3a28) else Color(0xff5a1810), 1.5f * u, lx, ly)
     }
+}
+
+private fun IntArray.containsSorted(tile: Int): Boolean {
+    var first = 0
+    var last = size - 1
+    while (first <= last) {
+        val mid = (first + last) ushr 1
+        val found = this[mid]
+        if (found < tile) first = mid + 1
+        else if (found > tile) last = mid - 1
+        else return true
+    }
+    return false
 }
 
 /**

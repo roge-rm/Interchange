@@ -23,7 +23,7 @@ COPY packtool /src/packtool
 COPY packs/base /src/packs/base
 
 # No Android SDK here, so settings.gradle.kts leaves the app out.
-RUN ./gradlew --no-daemon :dedicated:installDist
+RUN ./gradlew --no-daemon -Pinterchange.serverOnly :dedicated:installDist
 
 # A Java runtime with only the modules the server loads.
 RUN set -eu; \

@@ -1,5 +1,7 @@
 package com.rm.interchange.ui
 
+import com.rm.interchange.platform.PlatformLock
+import com.rm.interchange.platform.withLock
 import com.rm.interchange.platform.files
 import com.rm.interchange.platform.pictures
 import com.rm.interchange.sim.BadPack
@@ -21,6 +23,7 @@ import com.rm.interchange.sim.Roster
  * Reading a pack unzips it, so call these off the main thread.
  */
 object InstalledPacks {
+    private val lock = PlatformLock()
     private val loaded = HashMap<String, Pair<Long, Pack>>()
     /** Each loaded pack's sheets by name to their cache keys. */
     private val keys = HashMap<Pack, Map<String, String>>()
@@ -28,13 +31,14 @@ object InstalledPacks {
     private val using = HashMap<String, Pack>()
 
     /** Every pack added, oldest first, the base pack left out. */
-    @Synchronized
-    fun list(): List<Pack> = files.list("pack_").filter { it.endsWith(".ichpack") }.reversed().mapNotNull { name ->
-        val at = files.modified(name)
-        loaded[name]?.takeIf { it.first == at }?.second ?: try {
-            Packs.unzip(files.read(name) ?: return@mapNotNull null).also { loaded[name] = at to it }
-        } catch (e: BadPack) {
-            null
+    fun list(): List<Pack> = lock.withLock {
+        files.list("pack_").filter { it.endsWith(".ichpack") }.reversed().mapNotNull { name ->
+            val at = files.modified(name)
+            loaded[name]?.takeIf { it.first == at }?.second ?: try {
+                Packs.unzip(files.read(name) ?: return@mapNotNull null).also { loaded[name] = at to it }
+            } catch (e: BadPack) {
+                null
+            }
         }
     }
 
@@ -74,7 +78,7 @@ object InstalledPacks {
         if (pack.ref != ref) throw BadPack(listOf("not the pack asked for"))
         val problems = spriteProblems(pack)
         if (problems.isNotEmpty()) throw BadPack(problems)
-        synchronized(this) {
+        lock.withLock {
             files.write(name, zip)
             forget(name)
         }
@@ -85,7 +89,7 @@ object InstalledPacks {
             val gone = loadNet(old)
             files.delete(old)
             forget(old)
-            if (gone != null) dropSprites(gone, kept + listOfNotNull(list().firstOrNull { it.id == ref.id }, synchronized(this) { using[ref.id] }))
+            if (gone != null) dropSprites(gone, kept + listOfNotNull(list().firstOrNull { it.id == ref.id }, lock.withLock { using[ref.id] }))
         }
     }
 
@@ -107,12 +111,11 @@ object InstalledPacks {
     private fun netName(ref: PackRef) =
         if (Packs.validId(ref.id)) "netpack_${ref.id}_${ref.version}_${ref.hash.toULong().toString(16)}.ichpack" else null
 
-    @Synchronized
-    private fun loadNet(name: String): Pack? {
+    private fun loadNet(name: String): Pack? = lock.withLock {
         val at = files.modified(name)
-        loaded[name]?.takeIf { it.first == at }?.let { return it.second }
-        val zip = files.read(name) ?: return null
-        return try {
+        loaded[name]?.takeIf { it.first == at }?.let { return@withLock it.second }
+        val zip = files.read(name) ?: return@withLock null
+        try {
             Packs.unzip(zip).also { loaded[name] = at to it }
         } catch (e: BadPack) {
             null
@@ -155,15 +158,14 @@ object InstalledPacks {
 
     fun remove(id: String) {
         val pack = list().firstOrNull { it.id == id }
-        val inUse = synchronized(this) { using[id]?.let { if (it === pack) { using.remove(id); null } else it } }
+        val inUse = lock.withLock { using[id]?.let { if (it === pack) { using.remove(id); null } else it } }
         files.delete("pack_$id.ichpack")
         forget("pack_$id.ichpack")
         // Sprites a downloaded copy uses too are left.
         if (pack != null) dropSprites(pack, netNames(id).mapNotNull { loadNet(it) } + listOfNotNull(inUse))
     }
 
-    @Synchronized
-    private fun forget(name: String) {
+    private fun forget(name: String) = lock.withLock {
         loaded.remove(name)?.let { keys.remove(it.second) }
     }
 
@@ -174,7 +176,7 @@ object InstalledPacks {
     fun prepare(roster: Roster, find: (PackRef) -> Pack? = ::find) {
         for (ref in roster.packs) if (ref.id != Packs.BASE_ID) find(ref)?.let { p ->
             prepare(p)
-            synchronized(this) { using[p.id] = p }
+            lock.withLock { using[p.id] = p }
         }
     }
 
@@ -196,10 +198,9 @@ object InstalledPacks {
     fun rects(id: String, name: String): IntArray? =
         sprite(id, name)?.let { k -> files.read("$k.rects")?.decodeToString()?.split(",")?.mapNotNull { it.toIntOrNull() }?.toIntArray()?.takeIf { it.size == 96 } }
 
-    @Synchronized
-    private fun sprite(id: String, name: String): String? {
-        val pack = using[id] ?: list().firstOrNull { it.id == id } ?: return null
-        return keys.getOrPut(pack) { pack.sprites.mapValues { key(id, it.value) } }[name]
+    private fun sprite(id: String, name: String): String? = lock.withLock {
+        val pack = using[id] ?: list().firstOrNull { it.id == id } ?: return@withLock null
+        keys.getOrPut(pack) { pack.sprites.mapValues { key(id, it.value) } }[name]
     }
 
     /** Downloaded copies kept of each pack. */

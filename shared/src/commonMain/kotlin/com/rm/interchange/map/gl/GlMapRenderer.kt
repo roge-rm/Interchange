@@ -1,23 +1,13 @@
 package com.rm.interchange.map.gl
 
-import android.opengl.GLES30.*
-import android.graphics.Bitmap
-import android.opengl.GLSurfaceView
-import android.opengl.GLUtils
-import androidx.compose.ui.graphics.asAndroidBitmap
-import android.util.Log
+import androidx.compose.ui.graphics.ImageBitmap
 import com.rm.interchange.map.MapOverlays
 import com.rm.interchange.map.Atlas
 import com.rm.interchange.map.TileRecorder
 import com.rm.interchange.map.LevelSheets
 import com.rm.interchange.map.Zoom
-import java.lang.ref.WeakReference
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.opengles.GL10
-
-private const val TAG = "Interchange"
+import com.rm.interchange.platform.logLine
+import kotlin.time.TimeSource
 
 /** Bytes a sprite of the second and third passes takes in a region's buffer: anchor x and y, cell, snow tile. */
 private const val SPRITE_BYTES = SPRITE_INTS * 4
@@ -42,7 +32,8 @@ private class LevelTextures(val from: LevelSheets, val static: Paged, val up: In
  *
  * GL thread only, but for [scene]'s shared fields, which it only reads.
  */
-internal class GlMapRenderer(private val scene: GlScene, private val page: Int) : GLSurfaceView.Renderer {
+internal class GlMapRenderer(private val scene: GlScene, private val page: Int, private val gl: Gl) : Gl by gl {
+    private val clock = TimeSource.Monotonic.markNow()
     private var spriteProgram = 0
     private var shadowProgram = 0
     private var groundProgram = 0
@@ -76,9 +67,9 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
             from.turn, from.index, from.row0, from.row1, from.columns, IntArray(0), from.count, from.starts, IntArray(0), from.version,
             from.cols, from.look, from.year, null, from.content, from.weather,
         )
-        /** The region it was uploaded from, held weakly, to tell whether it's the one shown. */
-        private val source = WeakReference(from)
-        fun of(r: RegionSprites) = source.get() === r
+        /** The recording this buffer was made from. */
+        private val source = from.identity
+        fun of(r: RegionSprites) = source === r.identity
         /** Where the second pass starts, in bytes. */
         val secondAt = region.firstPass * GROUND_BYTES
     }
@@ -101,7 +92,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
     private var liveUp: LiveBatch? = null
     private var liveDraws = IntArray(0)
     private var liveDrawCount = 0
-    private var liveBytes = ByteBuffer.allocateDirect(0)
+    private var liveBytes = GlBytes(0)
     private var liveFloats = FloatArray(0)
 
     private var labelProgram = 0
@@ -113,7 +104,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
     private var labelSide = 0
     private var labelQuads = FloatArray(0)
     private var labelTaken = FloatArray(0)
-    private var labelBytes = ByteBuffer.allocateDirect(0)
+    private var labelBytes = GlBytes(0)
 
     private var toolProgram = 0
     private var toolVao = 0
@@ -127,7 +118,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
     private var shadeProgram = 0
     private var shadePlaced = FloatArray(0)
 
-    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+    fun surfaceCreated() {
         // A new context: whatever was made in the last went with it.
         levels.fill(null)
         refused.fill(null)
@@ -217,18 +208,14 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         glDisable(GL_CULL_FACE)
     }
 
-    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+    fun surfaceChanged(width: Int, height: Int) {
         this.width = width
         this.height = height
         maxSquares = squareBudget(width, height)
         glViewport(0, 0, width, height)
     }
 
-    override fun onDrawFrame(gl: GL10?) {
-        drawFrame()
-    }
-
-    private fun drawFrame() {
+    fun drawFrame() {
         // Vehicles and weather go up while the screen's level is still unpacking, and sheets before there's anything to
         // show; vehicles again after a level, as the signals come with it.
         takeLive()
@@ -598,7 +585,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
      * as every tile has one; logged as `glempty`.
      */
     private fun checkEmpty(f: GlFrame) {
-        val now = System.nanoTime()
+        val now = clock.elapsedNow().inWholeNanoseconds
         if (now - emptyChecked < 1_000_000_000L) return
         emptyChecked = now
         var tiles = 0
@@ -614,7 +601,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
             if (n > 0) rows++
             tiles += n
         }
-        if (tiles > 0) Log.w(TAG, "glempty tiles=$tiles rows=$rows")
+        if (tiles > 0) logLine("glempty tiles=$tiles rows=$rows")
     }
 
     /**
@@ -637,9 +624,9 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         }
         if (frameNo % 60 == 0L) glGetError().let { if (it != GL_NO_ERROR) holes.failed(it) }
         if (holes.rows == 0 && holes.lacking == 0 && holes.incomplete == 0 && holes.errors == 0) return
-        val now = System.nanoTime()
+        val now = clock.elapsedNow().inWholeNanoseconds
         if (now - holes.logged < 500_000_000L) return
-        Log.w(TAG, "glhole rows=${holes.rows} frames=${holes.frames} lacking=${holes.lacking} fbo=${holes.incomplete} errors=${holes.errors} last=0x${holes.error.toString(16)} left=$left")
+        logLine("glhole rows=${holes.rows} frames=${holes.frames} lacking=${holes.lacking} fbo=${holes.incomplete} errors=${holes.errors} last=0x${holes.error.toString(16)} left=$left")
         holes.rows = 0
         holes.frames = 0
         holes.lacking = 0
@@ -726,9 +713,9 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         val n = b.place(shown.at, width, height, labelQuads, labelTaken)
         if (n == 0) return
         val bytes = n * LabelBatch.QUAD * 4
-        if (labelBytes.capacity() < bytes) labelBytes = ByteBuffer.allocateDirect(bytes * 2).order(ByteOrder.nativeOrder())
+        if (labelBytes.capacity() < bytes) labelBytes = GlBytes(bytes * 2)
         labelBytes.clear()
-        labelBytes.asFloatBuffer().put(labelQuads, 0, n * LabelBatch.QUAD)
+        labelBytes.putFloats(labelQuads, 0, n * LabelBatch.QUAD)
         labelBytes.position(0)
         glBindBuffer(GL_ARRAY_BUFFER, labelBuffer)
         glBufferData(GL_ARRAY_BUFFER, bytes, labelBytes, GL_STREAM_DRAW)
@@ -790,11 +777,10 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
     private fun takeTool() {
         val shot = scene.toolOverlay.take() ?: return
         try {
-            val bitmap = shot.image.asAndroidBitmap()
-            val w = bitmap.width
-            val h = bitmap.height
+            val w = shot.image.width
+            val h = shot.image.height
             if (w > maxTexture || h > maxTexture) {
-                Log.e(TAG, "gl tool overlay ${w}x$h past $maxTexture")
+                logLine("gl tool overlay ${w}x$h past $maxTexture")
                 toolUp = null
                 return
             }
@@ -810,14 +796,18 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
             glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
             // Android bitmaps hold premultiplied pixels, which go up as they are.
             if (w != toolTexW || h != toolTexH) {
-                GLUtils.texImage2D(GL_TEXTURE_2D, 0, bitmap, 0)
+                if (!gl.uploadImage(shot.image, 0, 0, w, h, 0, 0, true)) {
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba(shot.image, 0, 0, w, h))
+                }
                 toolTexW = w
                 toolTexH = h
-            } else GLUtils.texSubImage2D(GL_TEXTURE_2D, 0, 0, 0, bitmap)
+            } else if (!gl.uploadImage(shot.image, 0, 0, w, h, 0, 0, false)) {
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba(shot.image, 0, 0, w, h))
+            }
             val error = glGetError()
             glBindTexture(GL_TEXTURE_2D, 0)
             if (error != GL_NO_ERROR) {
-                Log.e(TAG, "gl tool overlay ${w}x$h failed: $error")
+                logLine("gl tool overlay ${w}x$h failed: $error")
                 glDeleteTextures(1, intArrayOf(toolTex), 0)
                 toolTex = 0
                 toolTexW = 0
@@ -851,7 +841,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
             val error = glGetError()
             if (error != GL_NO_ERROR) {
-                Log.e(TAG, "gl label page $side failed: $error")
+                logLine("gl label page $side failed: $error")
                 glDeleteTextures(1, intArrayOf(labelTex), 0)
                 labelTex = 0
                 glBindTexture(GL_TEXTURE_2D, 0)
@@ -874,7 +864,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
                 out[i * 4 + 2] = ((q and 255) * a / 255).toByte()
                 out[i * 4 + 3] = a.toByte()
             }
-            if (spriteBytes.capacity() < n * 4) spriteBytes = ByteBuffer.allocateDirect(n * 8)
+            if (spriteBytes.capacity() < n * 4) spriteBytes = GlBytes(n * 8)
             spriteBytes.clear()
             spriteBytes.put(out, 0, n * 4).flip()
             glTexSubImage2D(GL_TEXTURE_2D, 0, u.x, u.y, u.w, u.h, GL_RGBA, GL_UNSIGNED_BYTE, spriteBytes)
@@ -932,9 +922,9 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         }
         close(total)
         val bytes = total * LIVE_FLOATS * 4
-        if (liveBytes.capacity() < bytes) liveBytes = ByteBuffer.allocateDirect(bytes * 2).order(ByteOrder.nativeOrder())
+        if (liveBytes.capacity() < bytes) liveBytes = GlBytes(bytes * 2)
         liveBytes.clear()
-        liveBytes.asFloatBuffer().put(f, 0, total * LIVE_FLOATS)
+        liveBytes.putFloats(f, 0, total * LIVE_FLOATS)
         liveBytes.position(0)
         glBindBuffer(GL_ARRAY_BUFFER, liveBuffer)
         // A new store each time, so the GPU needn't wait for the last frame's to be done with.
@@ -949,7 +939,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         if (liveDone.isNotEmpty()) liveDone.retainAll(ups)
         if (ups.isEmpty()) return
         var done: ArrayList<LiveUpload>? = null
-        val t0 = System.nanoTime()
+        val t0 = clock.elapsedNow().inWholeNanoseconds
         for (u in ups) {
             if (u.generation != context || u in liveDone) continue
             uploadSprites(u)
@@ -960,7 +950,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         scene.liveUploaded(d)
         val side = IntArray(Atlas.LEVELS) { livePageSide(it) }
         val mb = livePages.indices.sumOf { livePages[it].size.toLong() * side[it] * side[it] * 4 } / 1_000_000
-        Log.i(TAG, "gl live sheets up=${d.size} pages=${livePages.joinToString(",") { it.size.toString() }} MB=$mb ms=${(System.nanoTime() - t0) / 1_000_000}")
+        logLine("gl live sheets up=${d.size} pages=${livePages.joinToString(",") { it.size.toString() }} MB=$mb ms=${(clock.elapsedNow().inWholeNanoseconds - t0) / 1_000_000}")
     }
 
     /** One sheet's sprites onto their pages at its level, making pages, cleared, as they're first needed. */
@@ -969,8 +959,6 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         val side = livePageSide(u.level)
         val c = u.cells
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-        // A premultiplied bitmap goes up a sprite at a time as it's held, with no sums on the CPU.
-        val bitmap = u.image.asAndroidBitmap().takeIf { it.config == Bitmap.Config.ARGB_8888 && it.isPremultiplied }
         for (k in 0 until c.size / LiveAtlas.UP) {
             val o = k * LiveAtlas.UP
             val page = c[o + 4]
@@ -978,38 +966,39 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
             while (pages.size <= page) pages += livePage(side)
             val w = c[o + 2]
             val h = c[o + 3]
-            if (bitmap != null) {
-                if (w <= 0 || h <= 0) continue
-                val one = Bitmap.createBitmap(bitmap, c[o], c[o + 1], w, h)
-                glBindTexture(GL_TEXTURE_2D, pages[page])
-                GLUtils.texSubImage2D(GL_TEXTURE_2D, 0, c[o + 5], c[o + 6], one)
-                if (one !== bitmap) one.recycle()
-                continue
-            }
-            if (spritePixels.size < w * h) spritePixels = IntArray(w * h)
-            u.image.readPixels(spritePixels, c[o], c[o + 1], w, h)
-            if (strip.size < w * h * 4) strip = ByteArray(w * h * 4)
-            val out = strip
-            for (i in 0 until w * h) {
-                val q = spritePixels[i]
-                val a = q ushr 24
-                out[i * 4] = (((q shr 16) and 255) * a / 255).toByte()
-                out[i * 4 + 1] = (((q shr 8) and 255) * a / 255).toByte()
-                out[i * 4 + 2] = ((q and 255) * a / 255).toByte()
-                out[i * 4 + 3] = a.toByte()
-            }
-            if (spriteBytes.capacity() < w * h * 4) spriteBytes = ByteBuffer.allocateDirect(w * h * 8)
-            spriteBytes.clear()
-            spriteBytes.put(out, 0, w * h * 4).flip()
+            if (w <= 0 || h <= 0) continue
             glBindTexture(GL_TEXTURE_2D, pages[page])
-            glTexSubImage2D(GL_TEXTURE_2D, 0, c[o + 5], c[o + 6], w, h, GL_RGBA, GL_UNSIGNED_BYTE, spriteBytes)
+            val x = c[o + 5]
+            val y = c[o + 6]
+            if (!gl.uploadImage(u.image, c[o], c[o + 1], w, h, x, y, false)) {
+                glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba(u.image, c[o], c[o + 1], w, h))
+            }
         }
         glBindTexture(GL_TEXTURE_2D, 0)
     }
 
+    private fun rgba(image: ImageBitmap, srcX: Int, srcY: Int, width: Int, height: Int): GlBytes {
+        val count = width * height
+        if (spritePixels.size < count) spritePixels = IntArray(count)
+        image.readPixels(spritePixels, srcX, srcY, width, height)
+        if (strip.size < count * 4) strip = ByteArray(count * 4)
+        for (i in 0 until count) {
+            val q = spritePixels[i]
+            val a = q ushr 24
+            strip[i * 4] = (((q shr 16) and 255) * a / 255).toByte()
+            strip[i * 4 + 1] = (((q shr 8) and 255) * a / 255).toByte()
+            strip[i * 4 + 2] = ((q and 255) * a / 255).toByte()
+            strip[i * 4 + 3] = a.toByte()
+        }
+        if (spriteBytes.capacity() < count * 4) spriteBytes = GlBytes(count * 4)
+        spriteBytes.clear()
+        spriteBytes.put(strip, 0, count * 4).flip()
+        return spriteBytes
+    }
+
     private var spritePixels = IntArray(0)
     private var strip = ByteArray(0)
-    private var spriteBytes = ByteBuffer.allocateDirect(0)
+    private var spriteBytes = GlBytes(0)
 
     /** A clear page [side] square, filtered as the sheets are. */
     private fun livePage(side: Int): Int {
@@ -1076,8 +1065,8 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         val w = maxOf(1, legs.maxOf { it.size / 4 })
         val data = FloatArray(w * legs.size * 4)
         for (k in legs.indices) legs[k].copyInto(data, k * w * 4)
-        val buf = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder())
-        buf.asFloatBuffer().put(data)
+        val buf = GlBytes(data.size * 4)
+        buf.putFloats(data)
         val ids = IntArray(1)
         glGenTextures(1, ids, 0)
         glBindTexture(GL_TEXTURE_2D, ids[0])
@@ -1089,7 +1078,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         return ids[0]
     }
 
-    private var weatherBytes = ByteBuffer.allocateDirect(0)
+    private var weatherBytes = GlBytes(0)
 
     /** Takes [w] into the weather texture: all of it the first time or at a new size, else the rows changed since the last. */
     private fun upload(w: GroundWeather) {
@@ -1112,7 +1101,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         var rows = 0
         // A few rows at a time through one buffer, as a direct buffer the size of the map is 4 MB of heap at 1024.
         val bytes = cw * GroundWeather.TEXEL
-        if (weatherBytes.capacity() < WEATHER_ROWS * bytes) weatherBytes = ByteBuffer.allocateDirect(WEATHER_ROWS * bytes)
+        if (weatherBytes.capacity() < WEATHER_ROWS * bytes) weatherBytes = GlBytes(WEATHER_ROWS * bytes)
         while (y < ch) {
             if (w.rowVersions[y] <= since) { y++; continue }
             var e = y
@@ -1126,7 +1115,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         }
         glBindTexture(GL_TEXTURE_2D, 0)
         weatherUp = w
-        Log.i(TAG, "gl weather v${w.version} rows=$rows of $ch")
+        logLine("gl weather v${w.version} rows=$rows of $ch")
     }
 
     /** Takes [w] into the wear texture, made again at a new map size. */
@@ -1142,7 +1131,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
             nearest(GL_TEXTURE_2D)
         } else glBindTexture(GL_TEXTURE_2D, wearTex)
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-        val buf = ByteBuffer.allocateDirect(w.bands.size)
+        val buf = GlBytes(w.bands.size)
         buf.put(w.bands).flip()
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w.width, w.height, GL_RED_INTEGER, GL_UNSIGNED_BYTE, buf)
         glBindTexture(GL_TEXTURE_2D, 0)
@@ -1199,19 +1188,19 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
      * that keeps its record unpacked (tests). A direct buffer is on the Java heap on Android.
      */
     private var packInts = IntArray(0)
-    private var packBytes = ByteBuffer.allocateDirect(0)
+    private var packBytes = GlBytes(0)
 
     private fun upload(r: RegionSprites): Int {
         val n = packedInts(r)
         val bytes = maxOf(1, n) * 4
-        if (packBytes.capacity() < bytes) packBytes = ByteBuffer.allocateDirect(bytes + bytes / 4).order(ByteOrder.nativeOrder())
+        if (packBytes.capacity() < bytes) packBytes = GlBytes(bytes + bytes / 4)
         packBytes.clear()
         val packed = r.packed
-        if (packed != null) packBytes.asIntBuffer().put(packed, 0, n)
+        if (packed != null) packBytes.putInts(packed, 0, n)
         else {
             if (packInts.size < n) packInts = IntArray(n + n / 4)
             packRegion(r, packInts)
-            packBytes.asIntBuffer().put(packInts, 0, n)
+            packBytes.putInts(packInts, 0, n)
         }
         packBytes.limit(bytes)
         val ids = IntArray(1)
@@ -1248,16 +1237,16 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
                 val t = try {
                     upload(l, want)
                 } catch (e: RuntimeException) {
-                    Log.e(TAG, "gl level $l won't fit: ${e.message}")
+                    logLine("gl level $l won't fit: ${e.message}")
                     null
                 } catch (e: OutOfMemoryError) {
-                    Log.e(TAG, "gl level $l out of memory")
+                    logLine("gl level $l out of memory")
                     null
                 }
                 val error = glGetError()
                 if (t == null && error == GL_NO_ERROR && (want.released || want.static.isEmpty())) continue
                 if (t == null || error != GL_NO_ERROR) {
-                    if (error != GL_NO_ERROR) Log.e(TAG, "gl level $l upload failed, GL error 0x${error.toString(16)}")
+                    if (error != GL_NO_ERROR) logLine("gl level $l upload failed, GL error 0x${error.toString(16)}")
                     if (t != null) glDeleteTextures(4, t.textures, 0)
                     while (glGetError() != GL_NO_ERROR) Unit
                     refused[l] = want
@@ -1266,7 +1255,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
                 }
                 levels[l] = t
             }
-            Log.i(TAG, "gl level $l ${if (want != null) "up" else "dropped"}, level textures ${levels.sumOf { it?.bytes ?: 0L } / 1_000_000} MB")
+            logLine("gl level $l ${if (want != null) "up" else "dropped"}, level textures ${levels.sumOf { it?.bytes ?: 0L } / 1_000_000} MB")
         }
         // What's really up, leaving out levels skipped, so the scene counts only those.
         if (changed) scene.uploaded(Array(levels.size) { levels[it]?.from })
@@ -1303,7 +1292,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
     private var buildingFbo = 0
 
     private fun build(level: Int, sheets: LevelSheets): LevelTextures? {
-        val t0 = System.nanoTime()
+        val t0 = clock.elapsedNow().inWholeNanoseconds
         // Taken before the released flag's read; the main thread may let go of them once they're up in a context since lost.
         val staticPixels = sheets.static
         val shadowPixels = sheets.shadows
@@ -1320,8 +1309,8 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         val ground = groundTexture(groundPixels)
         // The ground with its mipmaps, a third again.
         val bytes = sp.width.toLong() * sp.pageHeight * sp.layers * 5 + hp.width.toLong() * hp.pageHeight * hp.layers + groundPixels.size * 16L / 3
-        Log.i(TAG, "gl sheets L$level static ${sp.width}x${sp.pageHeight}x${sp.layers} shadows ${hp.width}x${hp.pageHeight}x${hp.layers} " +
-            "MB=${bytes / 1_000_000} maxTex=$maxTexture ms=${(System.nanoTime() - t0) / 1_000_000}")
+        logLine("gl sheets L$level static ${sp.width}x${sp.pageHeight}x${sp.layers} shadows ${hp.width}x${hp.pageHeight}x${hp.layers} " +
+            "MB=${bytes / 1_000_000} maxTex=$maxTexture ms=${(clock.elapsedNow().inWholeNanoseconds - t0) / 1_000_000}")
         return LevelTextures(sheets, static, up, shadows, ground, bytes)
     }
 
@@ -1340,8 +1329,8 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
     private fun cellRow(tex: Int, sheet: Int, level: Int, pages: AtlasPages) {
         val rows = cellRows(sheet)
         val rects = cellRects(sheet, level, pages).copyOf(rows * CELLS_ACROSS * CELL_INTS)
-        val buf = ByteBuffer.allocateDirect(rects.size * 4).order(ByteOrder.nativeOrder())
-        buf.asIntBuffer().put(rects)
+        val buf = GlBytes(rects.size * 4)
+        buf.putInts(rects)
         glBindTexture(GL_TEXTURE_2D, tex)
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, level * rows, CELLS_ACROSS * CELL_INTS / 4, rows, GL_RGBA_INTEGER, GL_INT, buf)
@@ -1356,21 +1345,20 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         glGenTextures(1, ids, 0)
         building += ids[0]
         glBindTexture(GL_TEXTURE_2D_ARRAY, ids[0])
-        val levels = 1 + (31 - Integer.numberOfLeadingZeros(size))
+        val levels = 1 + (31 - size.countLeadingZeroBits())
         glTexStorage3D(GL_TEXTURE_2D_ARRAY, levels, GL_RGBA8, size, size, layers)
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
-        // The ARGB ints go up as they are, blue byte first, and the swizzle reads them back as RGB, opaque.
-        val buf = ByteBuffer.allocateDirect(size * size * 4).order(ByteOrder.nativeOrder())
-        val ints = buf.asIntBuffer()
+        val buf = GlBytes(size * size * 4)
+        val rgba = IntArray(size * size)
         for (layer in 0 until layers) {
-            ints.clear()
-            ints.put(ground, layer * size * size, size * size)
-            buf.position(0)
+            val start = layer * rgba.size
+            for (i in rgba.indices) {
+                val p = ground[start + i]
+                rgba[i] = (p and 0xff00) or ((p shr 16) and 255) or ((p and 255) shl 16) or -0x1000000
+            }
+            buf.putInts(rgba)
             glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, size, size, 1, GL_RGBA, GL_UNSIGNED_BYTE, buf)
         }
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_SWIZZLE_R, GL_BLUE)
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_SWIZZLE_B, GL_RED)
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_SWIZZLE_A, GL_ONE)
         glGenerateMipmap(GL_TEXTURE_2D_ARRAY)
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
@@ -1381,7 +1369,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
     }
 
     /** A texture array for [pages], each layer filled a strip of rows at a time by [fill], which puts rows from sheet row y0 into the buffer. */
-    private fun pagedTexture(pages: AtlasPages, format: Int, fill: (y0: Int, rows: Int, buf: ByteBuffer) -> Unit): Int {
+    private fun pagedTexture(pages: AtlasPages, format: Int, fill: (y0: Int, rows: Int, buf: GlBytes) -> Unit): Int {
         val texel = if (format == GL_R8) 1 else 4
         val ids = IntArray(1)
         glGenTextures(1, ids, 0)
@@ -1389,7 +1377,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         glBindTexture(GL_TEXTURE_2D_ARRAY, ids[0])
         glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, format, pages.width, pages.pageHeight, pages.layers)
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-        val buf = ByteBuffer.allocateDirect(pages.width * STRIP_ROWS * texel)
+        val buf = GlBytes(pages.width * STRIP_ROWS * texel)
         for (layer in 0 until pages.layers) {
             val (y0, rows) = pages.rowsOf(layer)
             var y = 0
@@ -1450,8 +1438,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         glUniform1i(glGetUniformLocation(convertProgram, "uRaw"), 0)
         val y0At = glGetUniformLocation(convertProgram, "uY0")
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
-        val bytes = ByteBuffer.allocateDirect(w * STRIP_ROWS * 4).order(ByteOrder.nativeOrder())
-        val ints = bytes.asIntBuffer()
+        val bytes = GlBytes(w * STRIP_ROWS * 4)
         val zeros = IntArray(w * STRIP_ROWS)
         for (layer in 0 until pages.layers) {
             glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, colour, 0, layer)
@@ -1461,10 +1448,9 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
             while (y < pages.pageHeight) {
                 val n = minOf(STRIP_ROWS, pages.pageHeight - y)
                 val real = (rows - y).coerceIn(0, n)
-                ints.clear()
-                if (real > 0) ints.put(src, (first + y) * w, real * w)
+                if (real > 0) bytes.putInts(src, (first + y) * w, real * w)
                 // Rows past the sheet's end are clear.
-                if (real < n) ints.put(zeros, 0, (n - real) * w)
+                if (real < n) bytes.putInts(zeros, 0, (n - real) * w, real * w)
                 bytes.position(0)
                 glBindTexture(GL_TEXTURE_2D, raw)
                 glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, n, GL_RGBA_INTEGER, GL_UNSIGNED_BYTE, bytes)
@@ -1569,7 +1555,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
             glCompileShader(s)
             val ok = IntArray(1)
             glGetShaderiv(s, GL_COMPILE_STATUS, ok, 0)
-            if (ok[0] == 0) Log.e(TAG, "gl shader: ${glGetShaderInfoLog(s)}")
+            if (ok[0] == 0) logLine("gl shader: ${glGetShaderInfoLog(s)}")
             return s
         }
         val p = glCreateProgram()
@@ -1582,7 +1568,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int) 
         glDeleteShader(f)
         val ok = IntArray(1)
         glGetProgramiv(p, GL_LINK_STATUS, ok, 0)
-        if (ok[0] == 0) Log.e(TAG, "gl link: ${glGetProgramInfoLog(p)}")
+        if (ok[0] == 0) logLine("gl link: ${glGetProgramInfoLog(p)}")
         return p
     }
 

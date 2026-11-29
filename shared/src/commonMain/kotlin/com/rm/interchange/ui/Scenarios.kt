@@ -1,5 +1,7 @@
 package com.rm.interchange.ui
 
+import com.rm.interchange.platform.PlatformLock
+import com.rm.interchange.platform.withLock
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -85,7 +87,7 @@ object SavedScenarios {
         runner.onGameThread { g ->
             files.write("$name.${Scenarios.EXTENSION}", Scenarios.export(g.world))
             // Saved on purpose, the editor's own autosave isn't needed until it changes again.
-            synchronized(lock) {
+            lock.withLock {
                 files.delete(EDITOR_AUTOSAVE)
                 editorSum = g.world.checksum()
             }
@@ -101,7 +103,7 @@ object SavedScenarios {
 
     // The editor's autosave is written on the game thread and cleared on the main one, so both hold the lock; once
     // cleared, nothing more is written until [keepEditor].
-    private val lock = Any()
+    private val lock = PlatformLock()
     private var keeping = false
     private var editorSum = 0L
 
@@ -111,24 +113,24 @@ object SavedScenarios {
     fun readEditor(): ByteArray? = files.read(EDITOR_AUTOSAVE)
 
     /** Starts keeping the world being edited, from the next [autosaveEditor]. */
-    fun keepEditor() = synchronized(lock) { keeping = true; editorSum = 0L }
+    fun keepEditor() = lock.withLock { keeping = true; editorSum = 0L }
 
     /** On the game thread: writes [world], being edited, unless it's the same as when last written. */
-    fun autosaveEditor(world: World) = synchronized(lock) {
-        if (!keeping || !world.editor) return@synchronized
+    fun autosaveEditor(world: World) = lock.withLock {
+        if (!keeping || !world.editor) return@withLock
         val sum = world.checksum()
-        if (sum == editorSum) return@synchronized
+        if (sum == editorSum) return@withLock
         files.write(EDITOR_AUTOSAVE, Scenarios.export(world))
         editorSum = sum
     }
 
     /** Writes [bytes], the world being edited as a scenario file, as it's left to try it. */
-    fun writeEditor(bytes: ByteArray) = synchronized(lock) {
+    fun writeEditor(bytes: ByteArray) = lock.withLock {
         if (keeping) files.write(EDITOR_AUTOSAVE, bytes)
     }
 
     /** The editor left on purpose: its autosave goes and nothing more is written. */
-    fun clearEditor() = synchronized(lock) {
+    fun clearEditor() = lock.withLock {
         keeping = false
         files.delete(EDITOR_AUTOSAVE)
     }
@@ -197,16 +199,14 @@ private fun Paragraphs(text: String) {
 @Composable
 fun EditorMenuWindow(saved: Boolean, onMap: () -> Unit, onScenario: () -> Unit, onGoals: () -> Unit, onSave: () -> Unit, onTest: () -> Unit, onSettings: () -> Unit, onTitle: () -> Unit, onClose: () -> Unit) {
     var leaving by remember { mutableStateOf(false) }
-    // Each entry's words, glyph, whether it's the main one, and what it does, in two columns as the game's menu has.
-    class Entry(val text: String, val glyph: Glyph, val primary: Boolean = false, val onClick: () -> Unit)
     val entries = listOf(
-        Entry(stringResource(Res.string.overview_map), Glyph.Map, onClick = onMap),
-        Entry(stringResource(Res.string.scenario), Glyph.Newspaper, onClick = onScenario),
-        Entry(stringResource(Res.string.goals), Glyph.Flag, onClick = onGoals),
-        Entry(stringResource(if (saved) Res.string.saved else Res.string.save_scenario), Glyph.Save, !saved, onSave),
-        Entry(stringResource(Res.string.test_play), Glyph.Play, onClick = onTest),
-        Entry(stringResource(Res.string.settings), Glyph.Gear, onClick = onSettings),
-        Entry(stringResource(if (leaving && !saved) Res.string.leave_unsaved else Res.string.title_screen), Glyph.Exit, leaving && !saved) {
+        MenuEntry(stringResource(Res.string.overview_map), Glyph.Map, onClick = onMap),
+        MenuEntry(stringResource(Res.string.scenario), Glyph.Newspaper, onClick = onScenario),
+        MenuEntry(stringResource(Res.string.goals), Glyph.Flag, onClick = onGoals),
+        MenuEntry(stringResource(if (saved) Res.string.saved else Res.string.save_scenario), Glyph.Save, !saved, onSave),
+        MenuEntry(stringResource(Res.string.test_play), Glyph.Play, onClick = onTest),
+        MenuEntry(stringResource(Res.string.settings), Glyph.Gear, onClick = onSettings),
+        MenuEntry(stringResource(if (leaving && !saved) Res.string.leave_unsaved else Res.string.title_screen), Glyph.Exit, leaving && !saved) {
             if (saved || leaving) onTitle() else leaving = true
         },
     )

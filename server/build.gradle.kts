@@ -1,3 +1,4 @@
+import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 // The game server, used by a phone hosting a game and by the dedicated server.
@@ -9,6 +10,9 @@ kotlin {
     jvm {
         compilerOptions { jvmTarget = JvmTarget.JVM_11 }
     }
+
+    @OptIn(ExperimentalWasmDsl::class)
+    wasmJs { browser() }
 
     sourceSets {
         commonMain.dependencies {

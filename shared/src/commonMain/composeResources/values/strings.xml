@@ -660,6 +660,7 @@
     <string name="games_nearby">Games nearby</string>
     <string name="looking_for_games">Looking for games on this network…</string>
     <string name="join_by_address">Join by address</string>
+    <string name="websocket_url">WebSocket URL</string>
     <string name="address">Address</string>
     <string name="join">Join</string>
     <string name="joining">Joining…</string>

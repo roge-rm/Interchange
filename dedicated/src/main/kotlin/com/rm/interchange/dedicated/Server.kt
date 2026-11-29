@@ -49,6 +49,11 @@ class Server(
 
     val name = env["INTERCHANGE_NAME"] ?: "Interchange"
     private val port = env["INTERCHANGE_PORT"]?.toIntOrNull() ?: LanDiscovery.GAME_PORT
+    private val webSocketPort = when (val value = env["INTERCHANGE_WEBSOCKET_PORT"]) {
+        null -> if (port == 0) 0 else LanDiscovery.WEBSOCKET_PORT
+        "off" -> null
+        else -> requireNotNull(value.toIntOrNull()?.takeIf { it in 0..65_535 }) { "bad WebSocket port: $value" }
+    }
     private val saved = File(state, "game.ichg")
     private val players = File(state, "players.tsv")
     // Company passwords, hashed.
@@ -72,6 +77,7 @@ class Server(
 
     /** The port players join on, or null while a new game is being made. */
     val gamePort: Int? get() = now?.host?.port
+    val browserPort: Int? get() = now?.host?.webSocketPort
 
     /** One line on how it's going, for the log now and then. */
     fun summary(): String? {
@@ -127,7 +133,7 @@ class Server(
         val host = try {
             Host(runner, name, port, env["INTERCHANGE_PASSWORD"] ?: "", hostCompany = -1, free = free, claimed = claimed,
                 passwords = passwords, announce = env["INTERCHANGE_LAN_DISCOVERY"] != "false",
-                packBytes = { ref -> packs.entries.firstOrNull { it.key.ref == ref }?.value }).also {
+                packBytes = { ref -> packs.entries.firstOrNull { it.key.ref == ref }?.value }, webSocketPort = webSocketPort).also {
                 it.log = log::info
                 it.start()
             }
@@ -215,6 +221,7 @@ class Server(
         val base = mapOf(
             "name" to JsonPrimitive(name),
             "port" to JsonPrimitive(gamePort ?: port),
+            "browserPort" to JsonPrimitive(browserPort ?: webSocketPort),
             "uptimeSeconds" to JsonPrimitive((System.currentTimeMillis() - startedAt) / 1000),
             "lastSaveEpochMillis" to JsonPrimitive(lastSave),
             "newGame" to newGameDefaults(),

@@ -19,6 +19,40 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Tools for the browser build: Node.js, Yarn and Binaryen, each from its
+        // release page and limited to the one tool it serves. The Kotlin plugin
+        // would add these itself but project repositories are refused above
+        // (see the root build.gradle.kts).
+        exclusiveContent {
+            forRepository {
+                ivy("https://nodejs.org/dist") {
+                    name = "Node.js distributions"
+                    patternLayout { artifact("v[revision]/[artifact](-v[revision]-[classifier]).[ext]") }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeModule("org.nodejs", "node") }
+        }
+        exclusiveContent {
+            forRepository {
+                ivy("https://github.com/yarnpkg/yarn/releases/download") {
+                    name = "Yarn distributions"
+                    patternLayout { artifact("v[revision]/[artifact](-v[revision]).[ext]") }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeModule("com.yarnpkg", "yarn") }
+        }
+        exclusiveContent {
+            forRepository {
+                ivy("https://github.com/WebAssembly/binaryen/releases/download") {
+                    name = "Binaryen distributions"
+                    patternLayout { artifact("version_[revision]/[module]-version_[revision]-[classifier].[ext]") }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeModule("com.github.webassembly", "binaryen") }
+        }
     }
 }
 
@@ -40,9 +74,10 @@ val hasAndroidSdk = file("local.properties").exists() ||
     System.getenv("ANDROID_HOME") != null ||
     System.getenv("ANDROID_SDK_ROOT") != null
 
-if (hasAndroidSdk) {
-    // The map renderer and the UI.
-    include(":shared")
+if (!providers.gradleProperty("interchange.serverOnly").isPresent) {
+    include(":shared", ":desktop")
+}
+if (hasAndroidSdk && !providers.gradleProperty("interchange.serverOnly").isPresent) {
     // The Android app.
     include(":app")
 }

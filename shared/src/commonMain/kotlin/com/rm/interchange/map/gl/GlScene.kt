@@ -515,6 +515,14 @@ internal class GlScene(private val world: World, parent: CoroutineScope) {
         }
     }
 
+    /** The platform could not create or draw into its GL surface. */
+    fun surfaceFailed() {
+        scope.launch {
+            failed = true
+            revision.intValue++
+        }
+    }
+
     /** The levels the GPU wouldn't take that the screen doesn't need, which aren't asked for again. */
     private val dropped = BooleanArray(Atlas.LEVELS)
 

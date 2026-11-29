@@ -51,7 +51,7 @@ Goals to grow towns, carry cargo and build the company up. The campaign runs fro
 
 ## Playing together
 
-Everyone plays the same game, so building, vehicles and money are the same on every phone. Start your own company, share one, or watch. Everyone needs the same version of Interchange.
+Everyone plays the same game, so building, vehicles and money are the same on every phone. Start your own company, share one, or watch. Everyone needs the same version of Interchange. Android and desktop players can host games. Browser players join by entering the WebSocket URL shown on the host.
 
 In a game, open the menu, then Multiplayer, then Open to players. You can set a password. The game keeps running in the background, and the notification has a button to stop.
 
@@ -66,13 +66,13 @@ cp .env.example .env        # set ADMIN_PASSWORD
 docker compose up --build
 ```
 
-Players on your network find it by themselves. The admin page is at `http://<this machine>:8088`. From there you can pause, change the speed, chat, kick, save or start a new game. Settings are in [dedicated/README.md](dedicated/README.md).
+Android and desktop players on your network find it by themselves. In the browser, join at `ws://SERVER:45689/` from an HTTP page, or use the server's `wss://` URL from an HTTPS page. The admin page is at `http://<this machine>:8088`. From there you can pause, change the speed, chat, kick, save or start a new game. Settings are in [dedicated/README.md](dedicated/README.md).
 
 ---
 
 ## Installing
 
-Download the signed APK from [GitHub releases](https://github.com/roge-rm/Interchange/releases/latest), or add [my F-Droid repo](https://hunke.ws/fdroid/repo) to your F-Droid client and install Interchange from there. Your phone needs OpenGL ES 3.0.
+For Android, download the signed APK from [GitHub releases](https://github.com/roge-rm/Interchange/releases/latest), or add [my F-Droid repo](https://hunke.ws/fdroid/repo) to your F-Droid client and install Interchange from there. Your phone needs OpenGL ES 3.0.
 
 ## Building it
 
@@ -101,3 +101,8 @@ You need a JDK (21 or newer) and the Android SDK.
 ## Licence
 
 GPL 3.0. See [LICENSE](LICENSE).
+
+
+The desktop builds need OpenGL 4.2. They come as Debian packages and AppImages for x86-64 and ARM64, and as an installer or portable zip for Windows x64. Install a Debian package with `apt install ./interchange_VERSION_ARCH.deb`, or make the AppImage executable and open it. On Windows, run the installer or extract the zip and open Interchange.
+
+To run from source on Linux or Windows, use `./gradlew :desktop:run`. The browser version needs WebGL2 and Kotlin/Wasm support. To build it, use `./gradlew :shared:wasmJsBrowserDistribution` with Emscripten for sound. Serve the contents of `shared/build/dist/wasmJs/productionExecutable` over HTTP for local testing or HTTPS when hosted. If `interchange.buildRoot` is set, the build folder is under that path.

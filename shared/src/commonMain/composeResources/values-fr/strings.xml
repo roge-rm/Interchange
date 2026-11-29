@@ -643,6 +643,7 @@
     <string name="games_nearby">Parties à proximité</string>
     <string name="looking_for_games">Recherche de parties sur ce réseau…</string>
     <string name="join_by_address">Rejoindre par adresse</string>
+    <string name="websocket_url">URL WebSocket</string>
     <string name="address">Adresse</string>
     <string name="join">Rejoindre</string>
     <string name="joining">Connexion…</string>

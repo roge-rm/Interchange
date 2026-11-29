@@ -4,6 +4,8 @@ import com.rm.interchange.net.Message
 import com.rm.interchange.net.Reject
 import com.rm.interchange.server.ChatLine
 import com.rm.interchange.server.Remote
+import com.rm.interchange.server.fetchPacks
+import com.rm.interchange.server.join
 import com.rm.interchange.sim.Packs
 import com.rm.interchange.sim.Save
 import com.rm.interchange.sim.World

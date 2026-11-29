@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+
 package com.rm.interchange.ui
 
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +43,7 @@ import com.rm.interchange.platform.MapLimits
 import com.rm.interchange.platform.MapTooBig
 import com.rm.interchange.platform.Network
 import com.rm.interchange.platform.deviceMemory
+import com.rm.interchange.platform.ioDispatcher
 import com.rm.interchange.res.*
 import com.rm.interchange.server.Cancelled
 import com.rm.interchange.server.ChatLine
@@ -56,16 +59,22 @@ import com.rm.interchange.sim.PackRef
 import com.rm.interchange.sim.Packs
 import com.rm.interchange.sim.Save
 import com.rm.interchange.sim.World
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.time.TimeSource
+import kotlin.time.Duration.Companion.seconds
 
 /** A game heard nearby is dropped from the list this long after its last beacon. */
-private const val HEARD_NANOS = 4_000_000_000L
+private val heardFor = 4.seconds
+
+private fun megabytes(bytes: Long): String {
+    val tenths = (bytes + 50_000) / 100_000
+    return "${tenths / 10}.${tenths % 10}"
+}
 
 /** A text box in the game's colours. */
 @Composable
@@ -99,6 +108,7 @@ private class Looked(val address: String, val port: Int, val name: String, val c
 /** The address and port typed, "host" or "host:port". */
 private fun parseAddress(text: String): Pair<String, Int> {
     val t = text.trim()
+    if (!LanDiscovery.available) return t to 0
     val colon = t.lastIndexOf(':')
     // More than one colon is an IPv6 address without a port.
     if (colon > 0 && t.indexOf(':') == colon) t.substring(colon + 1).toIntOrNull()?.let { return t.substring(0, colon) to it }
@@ -130,24 +140,25 @@ fun MultiplayerWindow(settings: Settings, onJoined: (Remote, World) -> Unit, onC
     // Set while packs are downloading, to stop them.
     var cancel by remember { mutableStateOf<AtomicBoolean?>(null) }
     // Closing the window stops a download, and the joining after it.
-    DisposableEffect(Unit) { onDispose { cancel?.set(true) } }
+    DisposableEffect(Unit) { onDispose { cancel?.store(true) } }
 
     // Games heard, by their host's id, with when each was last heard.
-    val heard = remember { mutableStateMapOf<String, Pair<Beacon, Long>>() }
+    val heard = remember { mutableStateMapOf<String, Pair<Beacon, TimeSource.Monotonic.ValueTimeMark>>() }
     DisposableEffect(Unit) {
         val stop = AtomicBoolean(false)
-        Network.listening(true)
-        LanDiscovery.listen({ stop.get() }) { b -> scope.launch { heard[b.host] = b to System.nanoTime() } }
+        if (LanDiscovery.available) {
+            Network.listening(true)
+            LanDiscovery.listen({ stop.load() }) { b -> scope.launch { heard[b.host] = b to TimeSource.Monotonic.markNow() } }
+        }
         onDispose {
-            stop.set(true)
-            Network.listening(false)
+            stop.store(true)
+            if (LanDiscovery.available) Network.listening(false)
         }
     }
     LaunchedEffect(Unit) {
-        while (true) {
+        while (LanDiscovery.available) {
             delay(1_000)
-            val now = System.nanoTime()
-            heard.filterValues { now - it.second > HEARD_NANOS }.keys.forEach { heard.remove(it) }
+            heard.filterValues { it.second.elapsedNow() > heardFor }.keys.forEach { heard.remove(it) }
         }
     }
 
@@ -170,7 +181,7 @@ fun MultiplayerWindow(settings: Settings, onJoined: (Remote, World) -> Unit, onC
     val notSent = stringResource(Res.string.pack_not_sent, "%s")
     val broken = stringResource(Res.string.pack_broken, "%s")
 
-    fun where(address: String, port: Int) = if (port == LanDiscovery.GAME_PORT) address else "$address:$port"
+    fun where(address: String, port: Int) = if (port == 0 || port == LanDiscovery.GAME_PORT) address else "$address:$port"
 
     /** Asks the game what companies it has, to pick one. */
     fun look(address: String, port: Int, name: String, thenJoin: Int? = null) {
@@ -180,7 +191,7 @@ fun MultiplayerWindow(settings: Settings, onJoined: (Remote, World) -> Unit, onC
         error = null
         scope.launch {
             try {
-                val seen = withContext(Dispatchers.IO) { runCatching { Remote.look(address, port) } }
+                val seen = withContext(ioDispatcher) { runCatching { Remote.lookAsync(address, port) } }
                 seen.onSuccess { m ->
                     if (looked?.let { it.address == address && it.port == port } != true) {
                         asked = false; password = ""; askedCompany = false; companyPassword = ""
@@ -209,8 +220,8 @@ fun MultiplayerWindow(settings: Settings, onJoined: (Remote, World) -> Unit, onC
             var got: Remote? = null
             var handed = false
             /** Joins as [h] and reads the world sent, with only the very packs it names. */
-            fun enter(h: Message.Hello): Joining = try {
-                val r = Remote.join(game.address, game.port, h).also { got = it }
+            suspend fun enter(h: Message.Hello): Joining = try {
+                val r = Remote.joinAsync(game.address, game.port, h).also { got = it }
                 val w = MapLimits.read(r.welcome!!.save, memory, mapTooBig) { Save.read(it, InstalledPacks::findExact) }
                 InstalledPacks.prepare(w.roster, InstalledPacks::findExact)
                 Joining.In(r, w)
@@ -231,14 +242,14 @@ fun MultiplayerWindow(settings: Settings, onJoined: (Remote, World) -> Unit, onC
             }
             try {
                 // Connecting, downloading and reading the world all take a while, so none holds up the screen.
-                val outcome = withContext(Dispatchers.IO) {
+                val outcome = withContext(ioDispatcher) {
                     /** Fetches [packs] and keeps them; null if it worked, otherwise why not (also null with [stop] set, for cancelling). */
-                    fun download(packs: List<PackRef>): Joining? {
+                    suspend fun download(packs: List<PackRef>): Joining? {
                         val stop = AtomicBoolean(false).also { cancel = it }
                         try {
-                            val zips = Remote.fetchPacks(game.address, game.port, packs, progress = { _, at, total ->
-                                busy = downloading.replace("%1", "%.1f".format(at / 1e6)).replace("%2", "%.1f".format(total / 1e6))
-                            }, cancelled = { stop.get() })
+                            val zips = Remote.fetchPacksAsync(game.address, game.port, packs, progress = { _, at, total ->
+                                busy = downloading.replace("%1", megabytes(at.toLong())).replace("%2", megabytes(total.toLong()))
+                            }, cancelled = { stop.load() })
                             for ((ref, zip) in zips) InstalledPacks.keepDownloaded(ref, zip)
                             return null
                         } catch (e: Cancelled) {
@@ -328,7 +339,7 @@ fun MultiplayerWindow(settings: Settings, onJoined: (Remote, World) -> Unit, onC
             if (askedCompany) Field(companyPassword, stringResource(Res.string.company_password), { companyPassword = it.take(Host.PASSWORD_MOST) }, secret = true)
             if (error != null) Text(error ?: "", color = c.bad, style = KitType.Body)
             busy?.let { Text(it, color = c.textDim, style = KitType.Body) }
-            cancel?.let { stop -> BigButton(stringResource(Res.string.cancel), glyph = Glyph.Remove) { stop.set(true) } }
+            cancel?.let { stop -> BigButton(stringResource(Res.string.cancel), glyph = Glyph.Remove) { stop.store(true) } }
             if (asked || askedCompany) BigButton(stringResource(Res.string.join), primary = true, enabled = busy == null, glyph = Glyph.Play) { join(game, choice) }
             BigButton(stringResource(Res.string.back), enabled = busy == null, glyph = Glyph.Back) {
                 looked = null
@@ -344,21 +355,23 @@ fun MultiplayerWindow(settings: Settings, onJoined: (Remote, World) -> Unit, onC
                     if (busy == null) ({ look(last.address, last.port, last.server.ifBlank { where(last.address, last.port) }, last.company.takeIf { it >= 0 } ?: Message.SPECTATE) }) else null)
             }
 
-            Head(stringResource(Res.string.games_nearby))
-            if (heard.isEmpty()) Text(stringResource(Res.string.looking_for_games), color = c.textDim, style = KitType.Body)
-            for ((b, _) in heard.values.sortedBy { it.first.name }) {
-                val line = listOfNotNull(
-                    b.address,
-                    b.year.takeIf { it > 0 }?.toString(),
-                    pluralStringResource(Res.plurals.players_count, b.players, b.players),
-                    if (b.locked) stringResource(Res.string.password) else null,
-                    if (b.protocol != Wire.PROTOCOL) otherVersion else null,
-                ).joinToString(" · ")
-                ListRow(Glyph.People, b.name, line, if (busy != null) null else ({ look(b.address, b.port, b.name) }))
+            if (LanDiscovery.available) {
+                Head(stringResource(Res.string.games_nearby))
+                if (heard.isEmpty()) Text(stringResource(Res.string.looking_for_games), color = c.textDim, style = KitType.Body)
+                for ((b, _) in heard.values.sortedBy { it.first.name }) {
+                    val line = listOfNotNull(
+                        b.address,
+                        b.year.takeIf { it > 0 }?.toString(),
+                        pluralStringResource(Res.plurals.players_count, b.players, b.players),
+                        if (b.locked) stringResource(Res.string.password) else null,
+                        if (b.protocol != Wire.PROTOCOL) otherVersion else null,
+                    ).joinToString(" · ")
+                    ListRow(Glyph.People, b.name, line, if (busy != null) null else ({ look(b.address, b.port, b.name) }))
+                }
             }
 
             Head(stringResource(Res.string.join_by_address))
-            Field(settings.lastAddress, stringResource(Res.string.address), { settings.lastAddress = it.trim() }, keyboard = KeyboardType.Uri)
+            Field(settings.lastAddress, stringResource(if (LanDiscovery.available) Res.string.address else Res.string.websocket_url), { settings.lastAddress = it.trim() }, keyboard = KeyboardType.Uri)
             BigButton(stringResource(Res.string.join), enabled = busy == null && settings.lastAddress.isNotBlank(), glyph = Glyph.Play) {
                 val (a, p) = parseAddress(settings.lastAddress)
                 look(a, p, where(a, p))
@@ -443,13 +456,17 @@ fun PlayersWindow(
                 Head(stringResource(Res.string.players_join_at))
                 val addresses = produceState<List<String>?>(null, host) {
                     while (true) {
-                        value = withContext(Dispatchers.IO) { LanDiscovery.addresses() }
+                        value = withContext(ioDispatcher) { LanDiscovery.addresses() }
                         delay(3_000)
                     }
                 }.value
                 if (addresses?.isEmpty() == true) Text(stringResource(Res.string.no_network), color = c.bad, style = KitType.Body)
                 for (a in addresses.orEmpty()) {
                     Text(if (host.port == LanDiscovery.GAME_PORT) a else "$a:${host.port}", color = c.text, style = KitType.Lead, fontWeight = FontWeight.SemiBold)
+                    host.webSocketPort?.let { port ->
+                        val address = if (':' in a) "[$a]" else a
+                        Text("ws://$address:$port/", color = c.textDim, style = KitType.Body)
+                    }
                 }
                 Head(stringResource(Res.string.players))
                 PlayerRows(polled(host) { host.players }, world)
@@ -459,7 +476,7 @@ fun PlayersWindow(
                 }
                 BigButton(stringResource(Res.string.close_to_players), glyph = Glyph.Remove, onClick = onShut)
             }
-            else -> {
+            LanDiscovery.available -> {
                 var password by remember { mutableStateOf("") }
                 Field(settings.playerName, stringResource(Res.string.your_name), { settings.playerName = it.take(Host.NAME_MOST) })
                 Field(password, stringResource(Res.string.password), { password = it }, secret = true)

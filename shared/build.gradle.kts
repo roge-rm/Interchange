@@ -1,14 +1,36 @@
+import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
+
 // The map renderer, the screens and the input. The Android app (:app) depends
 // on this. It's multiplatform so a desktop or browser build can share it later.
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
-    alias(libs.plugins.android.kotlin.multiplatform.library)
+    alias(libs.plugins.android.kotlin.multiplatform.library) apply false
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.compose.multiplatform)
 }
 
+val hasAndroidSdk = rootProject.file("local.properties").exists() ||
+    System.getenv("ANDROID_HOME") != null || System.getenv("ANDROID_SDK_ROOT") != null
+if (hasAndroidSdk) apply(plugin = libs.plugins.android.kotlin.multiplatform.library.get().pluginId)
+
+val synthOut = layout.buildDirectory.dir("web-synth")
+val emsdk = File(System.getenv("EMSDK") ?: "${System.getProperty("user.home")}/.local/share/emsdk")
+val buildSynth = tasks.register<Exec>("buildSynth") {
+    inputs.dir(rootProject.file("app/src/main/cpp/synth"))
+    inputs.dir(rootProject.file("web/synth"))
+    outputs.dir(synthOut)
+    val hasEmsdk = File(emsdk, "emsdk_env.sh").exists()
+    onlyIf("Emscripten is installed") { hasEmsdk }
+    commandLine(rootProject.file("web/synth/build.sh").absolutePath, synthOut.get().asFile.absolutePath)
+}
+
+val copyBaseData = tasks.register<Sync>("copyBrowserBaseData") {
+    from(rootProject.file("packs")) { include("base/*.json") }
+    into(layout.buildDirectory.dir("web-base-data"))
+}
+
 kotlin {
-    android {
+    if (hasAndroidSdk) extensions.configure<com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget>("android") {
         namespace = "com.rm.interchange.shared"
         compileSdk = 37
         minSdk = 27
@@ -17,7 +39,30 @@ kotlin {
         withHostTest {}
     }
 
+    jvm {
+        compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21) }
+    }
+
+    @OptIn(ExperimentalWasmDsl::class)
+    wasmJs {
+        outputModuleName = "interchange"
+        browser { commonWebpackConfig { outputFileName = "interchange.js" } }
+        binaries.executable()
+    }
+
     sourceSets {
+        jvmMain.dependencies {
+            implementation(compose.desktop.common)
+            implementation("org.lwjgl:lwjgl:3.3.6")
+            implementation("org.lwjgl:lwjgl-glfw:3.3.6")
+            implementation("org.lwjgl:lwjgl-opengl:3.3.6")
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:${libs.versions.kotlinxCoroutines.get()}")
+        }
+        wasmJsMain {
+            dependencies { implementation("org.jetbrains.kotlinx:kotlinx-browser:0.5.0") }
+            resources.srcDir(files(copyBaseData))
+            resources.srcDir(files(synthOut).builtBy(buildSynth))
+        }
         commonMain.dependencies {
             api(project(":server"))
             implementation(libs.jb.compose.runtime)
@@ -27,7 +72,7 @@ kotlin {
             implementation(libs.jb.compose.resources)
             implementation(libs.kotlinx.coroutines.core)
         }
-        getByName("androidHostTest").dependencies {
+        if (hasAndroidSdk) getByName("androidHostTest").dependencies {
             implementation(kotlin("test"))
         }
     }
@@ -53,4 +98,8 @@ tasks.withType<Test>().configureEach {
         outputs.cacheIf { false }
         outputs.upToDateWhen { false }
     }
+}
+
+plugins.withType<org.jetbrains.kotlin.gradle.targets.wasm.binaryen.BinaryenPlugin> {
+    the<org.jetbrains.kotlin.gradle.targets.wasm.binaryen.BinaryenEnvSpec>().downloadBaseUrl.set(null as String?)
 }

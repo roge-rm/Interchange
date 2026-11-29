@@ -5,7 +5,8 @@ import com.rm.interchange.sim.Save
 import com.rm.interchange.sim.World
 import com.rm.interchange.sim.WorldView
 import com.rm.interchange.sim.view
-import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.concurrent.Volatile
+import kotlinx.coroutines.channels.Channel
 
 /**
  * Runs a [Game] on a thread of its own, a frame at a time at its frame rate,
@@ -65,13 +66,13 @@ class GameThread(private val make: () -> World, val remote: Remote? = null) {
     /** How far through to the next tick it is now, 0 to 1, for drawing moves between ticks. */
     fun sinceTick(): Float {
         val period = 1_000_000_000f / Game.TICKS_PER_SECOND
-        return ((System.nanoTime() - viewAt) / period).coerceIn(0f, 1f)
+        return ((gameNanos() - viewAt) / period).coerceIn(0f, 1f)
     }
 
-    private val incoming = ConcurrentLinkedQueue<Command>()
+    private val incoming = Channel<Command>(Channel.UNLIMITED)
     /** Tasks and reads in the order asked; a read doesn't count as a change. */
     private class Task(val reads: Boolean, val run: (Game) -> Unit)
-    private val tasks = ConcurrentLinkedQueue<Task>()
+    private val tasks = Channel<Task>(Channel.UNLIMITED)
 
     /** Days between autosaves, or 0 for none; and what's done with each, called on the game thread. */
     @Volatile var autosaveDays = 30
@@ -80,65 +81,57 @@ class GameThread(private val make: () -> World, val remote: Remote? = null) {
 
     /** Runs [task] on the game thread between ticks, where it can read the world whole. */
     fun onGameThread(task: (Game) -> Unit) {
-        tasks.add(Task(false, task))
+        tasks.trySend(Task(false, task))
     }
 
     /** Runs [task] on the game thread between ticks, like [onGameThread], for a task that only reads the world. */
     fun readOnGameThread(task: (Game) -> Unit) {
-        tasks.add(Task(true, task))
+        tasks.trySend(Task(true, task))
     }
 
     /** The world saved, handed to [done] on the game thread. */
     fun save(done: (ByteArray) -> Unit) = readOnGameThread { g -> done(Save.write(g.world)) }
     @Volatile private var running = true
 
-    private val thread = Thread(::loop, "interchange-game").apply {
-        isDaemon = true
-        priority = Thread.NORM_PRIORITY + 1
-    }
+    private val thread = GameLoop(::run)
 
     fun start() = thread.start()
 
     fun stop() {
         running = false
-        thread.interrupt()
+        thread.stop()
     }
 
-    /** Waits up to [millis] for the thread to end. */
+    /** Waits up to [millis] for the thread to end on platforms with threads. */
     fun join(millis: Long) = thread.join(millis)
 
     /** Asks for [command] to run, from any thread. */
     fun request(command: Command) {
-        incoming.add(command)
+        incoming.trySend(command)
     }
 
-    /** Stopping interrupts the thread wherever it is; that ends it quietly, and the step it was in isn't published. */
-    private fun loop() {
-        try { run() } catch (_: InterruptedException) {}
-    }
-
-    private fun run() {
+    private suspend fun run() {
         val g = Game(make())
         remote?.let { r -> r.welcome?.let { w -> g.follow(w.frame, w.pending, r::send) } }
         game = g
         publish(g)
         val tickNanos = 1_000_000_000L / Game.TICKS_PER_SECOND
-        var next = System.nanoTime()
+        var next = gameNanos()
         lastAutosaveDay = g.world.day
         while (running) {
             var changed = false
             while (true) {
-                g.request(incoming.poll() ?: break)
+                g.request(incoming.tryReceive().getOrNull() ?: break)
                 changed = true
             }
             while (true) {
-                val t = tasks.poll() ?: break
+                val t = tasks.tryReceive().getOrNull() ?: break
                 t.run(g)
                 if (!t.reads) changed = true
             }
             if (remote != null) {
                 company = remote.company
-                while (true) g.receive(remote.inbox.poll() ?: break)
+                while (true) g.receive(remote.next() ?: break)
                 // Well behind, as on joining, it runs many frames each time round to catch up.
                 g.catchUp(if (g.behind > 4) CATCH_UP_TICKS else FOLLOW_TICKS)
             } else {
@@ -151,13 +144,12 @@ class GameThread(private val make: () -> World, val remote: Remote? = null) {
             }
             if (changed || shownChanges != g.changes || wantsPublish(g)) publish(g)
             next += tickNanos
-            val wait = next - System.nanoTime()
-            if (wait > 0) {
-                try { Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt()) } catch (_: InterruptedException) {}
-            } else if (wait < -tickNanos * 4) {
-                // Fallen well behind: carry on from now rather than rushing to catch up.
-                next = System.nanoTime()
+            val wait = next - gameNanos()
+            if (wait < -tickNanos * 4) {
+                // Fallen well behind, carry on from now.
+                next = gameNanos()
             }
+            waitForFrame(wait)
         }
     }
 
@@ -177,7 +169,7 @@ class GameThread(private val make: () -> World, val remote: Remote? = null) {
     private fun wantsPublish(g: Game): Boolean {
         if (g.world !== shownWorld || company != shownCompany || showReserved != shownReserved || showNetwork != shownNetwork ||
             forecastAt != shownForecast || showRisk != shownRisk) return true
-        val now = System.nanoTime()
+        val now = gameNanos()
         return (showNetwork && networkBehind && now - networkAt >= NETWORK_NANOS) || (showRisk && riskBehind && now - riskAt >= RISK_NANOS)
     }
 
@@ -190,7 +182,7 @@ class GameThread(private val make: () -> World, val remote: Remote? = null) {
         shownForecast = forecastAt
         shownRisk = showRisk
         lastView = view
-        val now = System.nanoTime()
+        val now = gameNanos()
         // The links and whyNot cost more than the rest of a view, so they're built only every so often.
         val network = showNetwork && (networkView == null || now - networkAt >= NETWORK_NANOS)
         val risk = showRisk && (riskView == null || now - riskAt >= RISK_NANOS)

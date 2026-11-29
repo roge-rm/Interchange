@@ -1,6 +1,6 @@
 # An Interchange dedicated server, in two containers:
 #
-#     server  the game, listening on 45688 and keeping it in the state volume
+#     server  the game, listening on 45688 and 45689 and keeping it in the state volume
 #     web     an admin page: the game, players, companies and the log, with
 #             pause, speed, chat, kick, clearing a company's password, save
 #             and a new game
@@ -12,10 +12,10 @@
 #
 # Host networking lets phones on the same network find the game by themselves,
 # as the game is announced by UDP broadcast, which doesn't cross a bridge
-# network. Without it, publish 45688/tcp and 8088/tcp and players type the address.
+# network. Without it, publish 45688/tcp, 45689/tcp and 8088/tcp and players type the address.
 #
 # Settings go in a .env file next to this one, or the environment:
-#   SERVER_NAME, GAME_PORT, PASSWORD, LAN_DISCOVERY (false to stay off the list),
+#   SERVER_NAME, GAME_PORT, WEBSOCKET_PORT, PASSWORD, LAN_DISCOVERY (false to stay off the list),
 #   for a new game MAP_SIZE, SEED, START_YEAR, REGION, RIVALS, DAY_LENGTH,
 #   TOWN_GROWTH, GOALS,
 #   and for the admin page ADMIN_PASSWORD (needed, your own), WEB_PORT, WEB_BIND,
@@ -34,6 +34,7 @@ services:
     environment:
       INTERCHANGE_NAME: "${SERVER_NAME:-Interchange}"
       INTERCHANGE_PORT: "${GAME_PORT:-45688}"
+      INTERCHANGE_WEBSOCKET_PORT: "${WEBSOCKET_PORT:-45689}"
       INTERCHANGE_PASSWORD: "${PASSWORD:-}"
       INTERCHANGE_LAN_DISCOVERY: "${LAN_DISCOVERY:-true}"
       INTERCHANGE_MAP_SIZE: "${MAP_SIZE:-256}"

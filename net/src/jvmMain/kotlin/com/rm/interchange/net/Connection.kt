@@ -25,31 +25,35 @@ import java.util.concurrent.atomic.AtomicLong
  * "timed out" when nothing came in for [Heartbeat.timeoutMillis], by the
  * socket's read timeout. Pings aren't handed to [onMessage].
  */
-class Connection(private val socket: Socket, private val beat: Heartbeat = Heartbeat()) {
-    var onMessage: (Message) -> Unit = {}
-    var onClosed: (String) -> Unit = {}
+class Connection internal constructor(
+    private val socket: Socket, private val beat: Heartbeat, private val frames: SocketFrames,
+) : WireConnection {
+    constructor(socket: Socket, beat: Heartbeat = Heartbeat()) : this(socket, beat, SocketFrames(socket))
 
-    val address: String = socket.inetAddress?.hostAddress ?: ""
+    override var onMessage: (Message) -> Unit = {}
+    override var onClosed: (String) -> Unit = {}
+
+    override val address: String = socket.inetAddress?.hostAddress ?: ""
 
     private val out = LinkedBlockingQueue<ByteArray>()
     private val closed = AtomicBoolean(false)
 
     /** Whether it has ended. */
-    val isClosed: Boolean get() = closed.get()
+    override val isClosed: Boolean get() = closed.get()
 
     /** Bytes waiting to go out, to spot a player who's stopped reading. */
-    val backlog: Long get() = waiting.get()
+    override val backlog: Long get() = waiting.get()
     private val waiting = AtomicLong()
 
     /** Starts the reading and writing threads; set [onMessage] and [onClosed] first. */
-    fun start() {
+    override fun start() {
         socket.tcpNoDelay = true
         socket.soTimeout = beat.timeoutMillis
         Thread(::read, "interchange-read-$address").apply { isDaemon = true }.start()
         Thread(::write, "interchange-write-$address").apply { isDaemon = true }.start()
     }
 
-    fun send(m: Message) {
+    override fun send(m: Message) {
         if (closed.get()) return
         val b = Wire.encode(m)
         waiting.addAndGet(b.size.toLong())
@@ -57,7 +61,7 @@ class Connection(private val socket: Socket, private val beat: Heartbeat = Heart
     }
 
     /** Sends what's waiting, then closes. */
-    fun close(why: String = "closed") {
+    override fun close(why: String) {
         if (closed.get()) return
         out.add(CLOSE)
         Thread {
@@ -67,7 +71,7 @@ class Connection(private val socket: Socket, private val beat: Heartbeat = Heart
     }
 
     /** Drops what's waiting to go out, sends [m] then closes; for a player too far behind to get it otherwise. */
-    fun closeWith(m: Message, why: String) {
+    override fun closeWith(m: Message, why: String) {
         if (closed.get()) return
         val dropped = ArrayList<ByteArray>()
         out.drainTo(dropped)
@@ -78,15 +82,12 @@ class Connection(private val socket: Socket, private val beat: Heartbeat = Heart
 
     private fun read() {
         try {
-            val input = DataInputStream(BufferedInputStream(socket.getInputStream(), 1 shl 16))
             while (!closed.get()) {
-                val n = input.readInt()
-                if (n < 1 || n > MAX_MESSAGE) throw IOException("a message of $n bytes")
-                val b = ByteArray(n)
-                input.readFully(b)
+                val b = frames.read() ?: break
                 val m = Wire.decode(b)
                 if (m !== Message.Ping) onMessage(m)
             }
+            end("closed")
         } catch (e: SocketTimeoutException) {
             end("timed out")
         } catch (e: Exception) {
@@ -96,24 +97,21 @@ class Connection(private val socket: Socket, private val beat: Heartbeat = Heart
 
     private fun write() {
         try {
-            val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream(), 1 shl 16))
             while (!closed.get()) {
                 val b = out.poll(beat.pingMillis, TimeUnit.MILLISECONDS)
                 if (b == null) {
-                    output.writeInt(PING.size)
-                    output.write(PING)
-                    output.flush()
+                    frames.write(PING)
+                    frames.flush()
                     continue
                 }
                 if (b === CLOSE) {
-                    output.flush()
+                    frames.finish()
                     end("closed")
                     return
                 }
-                output.writeInt(b.size)
-                output.write(b)
+                frames.write(b)
                 waiting.addAndGet(-b.size.toLong())
-                if (out.isEmpty()) output.flush()
+                if (out.isEmpty()) frames.flush()
             }
         } catch (e: InterruptedException) {
             end("closed")
@@ -123,7 +121,7 @@ class Connection(private val socket: Socket, private val beat: Heartbeat = Heart
     }
 
     /** Drops the connection at once, sending nothing more, as a network going away would. */
-    fun cut() = end("cut")
+    override fun cut() = end("cut")
 
     private fun end(why: String) {
         if (!closed.compareAndSet(false, true)) return
@@ -135,7 +133,7 @@ class Connection(private val socket: Socket, private val beat: Heartbeat = Heart
 
     companion object {
         /** The biggest message, a save of the biggest map with room to spare. */
-        const val MAX_MESSAGE = 512 shl 20
+        const val MAX_MESSAGE = com.rm.interchange.net.MAX_MESSAGE
         private val CLOSE = ByteArray(0)
         private val PING = Wire.encode(Message.Ping)
 
@@ -148,7 +146,12 @@ class Connection(private val socket: Socket, private val beat: Heartbeat = Heart
                 try { s.close() } catch (_: IOException) {}
                 throw e
             }
-            return Connection(s, beat)
+            return try {
+                Connection(s, beat)
+            } catch (e: Exception) {
+                try { s.close() } catch (_: IOException) {}
+                throw e
+            }
         }
     }
 }
@@ -164,7 +167,11 @@ class Listener(port: Int, private val beat: Heartbeat = Heartbeat(), private val
     private val thread = Thread({
         while (!server.isClosed) {
             val s = try { server.accept() } catch (_: IOException) { break }
-            onConnection(Connection(s, beat))
+            try {
+                onConnection(Connection(s, beat))
+            } catch (_: IOException) {
+                try { s.close() } catch (_: IOException) {}
+            }
         }
     }, "interchange-listen").apply { isDaemon = true }
 
@@ -173,4 +180,24 @@ class Listener(port: Int, private val beat: Heartbeat = Heartbeat(), private val
     fun close() {
         try { server.close() } catch (_: IOException) {}
     }
+}
+
+
+internal open class SocketFrames(socket: Socket) {
+    protected val input = DataInputStream(BufferedInputStream(socket.getInputStream(), 1 shl 16))
+    protected val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream(), 1 shl 16))
+
+    open fun read(): ByteArray? {
+        val n = input.readInt()
+        if (n !in 1..MAX_MESSAGE) throw IOException("a message of $n bytes")
+        return ByteArray(n).also(input::readFully)
+    }
+
+    open fun write(bytes: ByteArray) {
+        output.writeInt(bytes.size)
+        output.write(bytes)
+    }
+
+    open fun flush() = output.flush()
+    open fun finish() = flush()
 }

@@ -416,14 +416,14 @@ class Roster(
                 for (part in layout.flatten().toSet()) if (part !in s.parts && part !in baseParts) problems += "${s.key}: part \"$part\" has no drawing in its pack or the base pack"
                 // Rivals and subsidies go by the produces amount, so a cargo made by a rule needs one.
                 for (cg in d.production.orEmpty().keys) if ((produces[cg] ?: 0) <= 0) problems += "${s.key}: production: \"$cg\" should be in \"produces\" too, above 0"
-                val named = (produces.keys + d.accepts.orEmpty() + d.production.orEmpty().keys).toSortedSet()
+                val named = (produces.keys + d.accepts.orEmpty() + d.production.orEmpty().keys).toMutableSet()
                 for (rule in listOfNotNull(d.open, d.closes) + d.production.orEmpty().values) named += rule.cargoes
                 d.recipe?.let { r ->
                     named += r.inputs.keys + r.makes.keys
                     for (cg in r.inputs.keys) if (cg !in d.accepts.orEmpty()) problems += "${s.key}: recipe: \"$cg\" should be in \"accepts\" too"
                     for (cg in r.makes.keys) if (produces[cg] != 0) problems += "${s.key}: recipe: \"$cg\" should be in \"produces\" too, at 0"
                 }
-                for (cg in named) cargoOf(s.key, cg)
+                for (cg in named.sorted()) cargoOf(s.key, cg)
                 IndustryKind(
                     i, s.key, d.names!!, d.from!!, d.until!!, d.regions.orEmpty(), d.ground.orEmpty(), layout,
                     IntArray(Cargo.MAX) { c -> cargo.getOrNull(c)?.let { produces[it.key] } ?: 0 },

@@ -127,6 +127,9 @@ internal class RegionSprites(
     /** The [com.rm.interchange.map.WeatherCopy.baked] of the copy it was recorded with, -1 if not known. */
     val weather: Int = -1,
 ) {
+    /** Lets the GPU identify this recording without holding its sprite data. */
+    val identity = Any()
+
     /** Ints this region holds on the heap. */
     val heapInts get() = data.size + ground.size + (packed?.size ?: 0) + starts.size
 

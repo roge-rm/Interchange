@@ -10,6 +10,7 @@ import java.io.File
  *
  * - INTERCHANGE_NAME, the game's name in the list
  * - INTERCHANGE_PORT, 45688 unless set
+ * - INTERCHANGE_WEBSOCKET_PORT, 45689 unless set, or off
  * - INTERCHANGE_PASSWORD, needed to join, none unless set
  * - INTERCHANGE_STATE_DIR, where the game is saved, ./state unless set
  * - INTERCHANGE_PACKS_DIR, the .ichpack packs a new game uses and players can download, the state folder's packs

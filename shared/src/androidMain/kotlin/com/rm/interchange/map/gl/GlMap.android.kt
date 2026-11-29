@@ -9,6 +9,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
 
 /**
  * A GLSurfaceView: its own surface behind the window, which the compositor takes as it is, where a TextureView would
@@ -26,8 +28,12 @@ internal actual fun GlMapSurface(scene: GlScene, page: Int, modifier: Modifier) 
                 // A depth buffer for cutting what moves where buildings in front stand.
                 setEGLConfigChooser(8, 8, 8, 8, 16, 0)
                 preserveEGLContextOnPause = true
-                val renderer = GlMapRenderer(scene, page)
-                setRenderer(renderer)
+                val renderer = GlMapRenderer(scene, page, AndroidGl)
+                setRenderer(object : GLSurfaceView.Renderer {
+                    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) = renderer.surfaceCreated()
+                    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) = renderer.surfaceChanged(width, height)
+                    override fun onDrawFrame(gl: GL10?) = renderer.drawFrame()
+                })
                 renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
                 tag = renderer
                 scene.requestRender = { requestRender() }

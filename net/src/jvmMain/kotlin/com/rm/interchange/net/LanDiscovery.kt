@@ -9,30 +9,17 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 
-/** A game heard on the local network, at [address] (filled in by whoever heard it) and [port]. */
-data class Beacon(
-    val name: String,
-    val port: Int,
-    val players: Int,
-    val protocol: Int,
-    /** Whether it needs a password. */
-    val locked: Boolean,
-    /** Made once per hosted game, so one heard on two networks is listed once. */
-    val host: String,
-    val year: Int,
-    val mapSize: Int,
-    val address: String = "",
-)
-
 /**
  * Finding games on the local network: a host sends a [Beacon] by UDP
  * broadcast every second on [PORT], and players listening hear it. Android
  * drops broadcasts unless the app holds a multicast lock while listening.
  */
-object LanDiscovery {
+actual object LanDiscovery {
+    actual val available = true
     const val PORT = 45_687
     /** The port games are hosted on unless set otherwise. */
-    const val GAME_PORT = 45_688
+    actual const val GAME_PORT = 45_688
+    actual const val WEBSOCKET_PORT = 45_689
     private const val MAGIC = "ICHG1"
     private const val EVERY_MILLIS = 1_000L
 
@@ -64,25 +51,27 @@ object LanDiscovery {
     }, "interchange-announce").apply { isDaemon = true; start() }
 
     /** Listens for beacons until [stop] says to, handing each to [heard] on a thread of its own. */
-    fun listen(stop: () -> Boolean, heard: (Beacon) -> Unit): Thread = Thread({
-        try {
-            DatagramSocket(null).use { s ->
-                s.reuseAddress = true
-                s.bind(InetSocketAddress(PORT))
-                s.soTimeout = 500
-                val buf = ByteArray(1024)
-                while (!stop()) {
-                    val p = DatagramPacket(buf, buf.size)
-                    try { s.receive(p) } catch (_: SocketTimeoutException) { continue }
-                    decode(p.data.copyOf(p.length), p.address.hostAddress ?: "")?.let(heard)
+    actual fun listen(stop: () -> Boolean, heard: (Beacon) -> Unit) {
+        Thread({
+            try {
+                DatagramSocket(null).use { s ->
+                    s.reuseAddress = true
+                    s.bind(InetSocketAddress(PORT))
+                    s.soTimeout = 500
+                    val buf = ByteArray(1024)
+                    while (!stop()) {
+                        val p = DatagramPacket(buf, buf.size)
+                        try { s.receive(p) } catch (_: SocketTimeoutException) { continue }
+                        decode(p.data.copyOf(p.length), p.address.hostAddress ?: "")?.let(heard)
+                    }
                 }
+            } catch (_: Exception) {
             }
-        } catch (_: Exception) {
-        }
-    }, "interchange-discover").apply { isDaemon = true; start() }
+        }, "interchange-discover").apply { isDaemon = true; start() }
+    }
 
     /** This device's IPv4 addresses on its networks, for players to join by. */
-    fun addresses(): List<String> {
+    actual fun addresses(): List<String> {
         val out = ArrayList<String>()
         try {
             for (n in NetworkInterface.getNetworkInterfaces()) {

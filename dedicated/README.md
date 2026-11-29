@@ -11,7 +11,9 @@ cp .env.example .env        # set ADMIN_PASSWORD
 docker compose up --build
 ```
 
-The game listens on 45688, and the admin page is at `http://<this machine>:8088`.
+The game listens on 45688 for Android and desktop players and 45689 for browser players. The admin page is at `http://<this machine>:8088`.
+
+In the browser game's Multiplayer window, enter `ws://SERVER:45689/` for a page served over HTTP. For a page served over HTTPS, put the WebSocket port behind a TLS reverse proxy that forwards WebSocket upgrades, then enter the proxy's `wss://` URL.
 
 | | |
 |---|---|
@@ -23,7 +25,7 @@ Both use host networking, so phones on the same network find the game by themsel
 ## Running without Docker
 
 ```sh
-./gradlew :dedicated:installDist
+./gradlew -Pinterchange.serverOnly :dedicated:installDist
 INTERCHANGE_STATE_DIR=./state INTERCHANGE_CONTROL_SOCKET=./state/control.sock \
     dedicated/build/install/interchange-server/bin/interchange-server
 ```
@@ -35,7 +37,8 @@ All are environment variables; `docker-compose.yml` sets them from the shorter n
 | Variable | Default | |
 |---|---|---|
 | `INTERCHANGE_NAME` | `Interchange` | the game's name in the list |
-| `INTERCHANGE_PORT` | `45688` | |
+| `INTERCHANGE_PORT` | `45688` | TCP players |
+| `INTERCHANGE_WEBSOCKET_PORT` | `45689` | browser players, or `off` to turn it off |
 | `INTERCHANGE_PASSWORD` | none | needed to join |
 | `INTERCHANGE_STATE_DIR` | `./state` | where the game is saved |
 | `INTERCHANGE_PACKS_DIR` | `packs` in the state folder | the add-on packs, see below |

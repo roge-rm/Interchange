@@ -16,3 +16,15 @@ providers.gradleProperty("interchange.buildRoot").orNull?.let { root ->
         layout.buildDirectory.set(File(base, path.removePrefix(":").replace(':', '/')))
     }
 }
+
+// The browser toolchain's repositories are declared in settings.gradle.kts, so
+// stop the Kotlin plugin adding its own. Binaryen's is per project, see
+// shared/build.gradle.kts.
+allprojects {
+    plugins.withType<org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsPlugin> {
+        the<org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsEnvSpec>().downloadBaseUrl.set(null as String?)
+    }
+    plugins.withType<org.jetbrains.kotlin.gradle.targets.wasm.yarn.WasmYarnPlugin> {
+        the<org.jetbrains.kotlin.gradle.targets.wasm.yarn.WasmYarnRootEnvSpec>().downloadBaseUrl.set(null as String?)
+    }
+}

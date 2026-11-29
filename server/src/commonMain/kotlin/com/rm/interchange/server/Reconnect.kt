@@ -4,7 +4,15 @@ import com.rm.interchange.net.Heartbeat
 import com.rm.interchange.net.Message
 import com.rm.interchange.net.Reject
 import com.rm.interchange.sim.World
-import java.io.IOException
+import com.rm.interchange.net.NetworkFailure
+import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * Joins the game at [host] on [port] again as [hello] says, after a connection dropped; [of] makes one with the
@@ -28,10 +36,10 @@ class Reconnect(
     private val firstWait: Long = 0,
 ) {
     sealed interface State {
-        /** On try [tries]; the next one starts at [nextAt] by [System.nanoTime], or 0 while a try is under way. */
+        /** On try [tries]; the next one starts at [nextAt] by [gameNanos], or 0 while a try is under way. */
         data class Trying(val tries: Int, val nextAt: Long) : State {
             /** Whole seconds to the next try, 0 while one is under way. */
-            fun secondsToNext(): Int = if (nextAt == 0L) 0 else ((nextAt - System.nanoTime() + 999_999_999) / 1_000_000_000).toInt().coerceAtLeast(0)
+            fun secondsToNext(): Int = if (nextAt == 0L) 0 else ((nextAt - gameNanos() + 999_999_999) / 1_000_000_000).toInt().coerceAtLeast(0)
         }
 
         /** In again, with the [world] the server sent; hand both to a new [GameThread]. */
@@ -44,45 +52,43 @@ class Reconnect(
         data object Cancelled : State
     }
 
-    @Volatile var state: State = State.Trying(1, 0)
-        private set
+    private val progress = MutableStateFlow<State>(State.Trying(1, 0))
+    val state: State get() = progress.value
 
     /** Whether it's joining a new game the server started, so the world is a different one. */
-    var restarting = false
+    @Volatile var restarting = false
         private set
 
-    private val lock = Object()
-    @Volatile private var cancelled = false
-    private val thread = Thread(::run, "interchange-reconnect").apply { isDaemon = true }
+    private val job = CoroutineScope(Dispatchers.Default).launch(start = CoroutineStart.LAZY) { run() }
 
-    fun start() = thread.start()
+    fun start() {
+        job.start()
+    }
 
     /** Stops trying; a join that comes in after is left at once. */
     fun cancel() {
-        synchronized(lock) {
-            cancelled = true
-            (state as? State.Back)?.remote?.leave()
-            state = State.Cancelled
+        while (true) {
+            val previous = progress.value
+            if (progress.compareAndSet(previous, State.Cancelled)) {
+                job.cancel()
+                (previous as? State.Back)?.remote?.leave()
+                return
+            }
         }
-        thread.interrupt()
     }
 
-    private fun run() {
-        val start = System.nanoTime()
+    private suspend fun run() {
+        val start = gameNanos()
         var tries = 0
         if (firstWait > 0) {
             if (!set(State.Trying(1, start + firstWait * 1_000_000))) return
-            try {
-                Thread.sleep(firstWait)
-            } catch (e: InterruptedException) {
-                return
-            }
+            delay(firstWait)
         }
         while (true) {
             tries++
             if (!set(State.Trying(tries, 0))) return
             val outcome: State? = try {
-                val r = Remote.join(host, port, hello, joinTimeoutMillis, beat)
+                val r = Remote.joinAsync(host, port, hello, joinTimeoutMillis, beat)
                 try {
                     State.Back(r, load(r))
                 } catch (e: Exception) {
@@ -91,10 +97,10 @@ class Reconnect(
                 }
             } catch (e: Refused) {
                 State.GaveUp(e.reason)
-            } catch (e: IOException) {
+            } catch (e: NetworkFailure) {
                 null
-            } catch (e: InterruptedException) {
-                return
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 State.GaveUp(CANT_LOAD, e.message ?: e.toString())
             }
@@ -103,25 +109,23 @@ class Reconnect(
                 return
             }
             val wait = waits[minOf(tries - 1, waits.size - 1)]
-            val now = System.nanoTime()
+            val now = gameNanos()
             if ((now - start) / 1_000_000 + wait > giveUpMillis) {
                 set(State.GaveUp(TIMED_OUT))
                 return
             }
             if (!set(State.Trying(tries, now + wait * 1_000_000))) return
-            try {
-                Thread.sleep(wait)
-            } catch (e: InterruptedException) {
-                return
-            }
+            delay(wait)
         }
     }
 
     /** Sets [s] unless cancelled; false if it was. */
-    private fun set(s: State): Boolean = synchronized(lock) {
-        if (cancelled) return false
-        state = s
-        true
+    private fun set(s: State): Boolean {
+        while (true) {
+            val previous = progress.value
+            if (previous === State.Cancelled) return false
+            if (progress.compareAndSet(previous, s)) return true
+        }
     }
 
     companion object {

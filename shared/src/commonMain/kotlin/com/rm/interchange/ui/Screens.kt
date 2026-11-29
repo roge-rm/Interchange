@@ -545,37 +545,37 @@ fun OverlaysWindow(settings: Settings, onClose: () -> Unit) {
     Window(stringResource(Res.string.overlays), onClose, Glyph.Layers) { OverlayToggles(settings) }
 }
 
+internal class MenuEntry(val text: String, val glyph: Glyph, val primary: Boolean = false, val onClick: () -> Unit)
+
 /**
  * The in-game menu: save, load, start afresh, play with others, settings, or back to the title screen. A game joined
  * isn't saved here. A scenario tried from the editor has only the way back to it, and the title screen asks once more.
  */
 @Composable
-fun MenuWindow(saved: Boolean, canSave: Boolean, onEditor: (() -> Unit)?, onSave: () -> Unit, onLoad: () -> Unit, onNew: () -> Unit, onPlayers: () -> Unit, onSettings: () -> Unit, onMap: () -> Unit, onFinances: () -> Unit, onVehicles: () -> Unit, onIndustries: () -> Unit, onCompanies: () -> Unit, onSubsidies: () -> Unit, onGoals: () -> Unit, onContracts: (() -> Unit)?, onChronicle: () -> Unit, onTitle: () -> Unit, onClose: () -> Unit) {
+fun MenuWindow(saved: Boolean, canSave: Boolean, onEditor: (() -> Unit)?, onSave: () -> Unit, onLoad: () -> Unit, onNew: () -> Unit, onPlayers: (() -> Unit)?, onSettings: () -> Unit, onMap: () -> Unit, onFinances: () -> Unit, onVehicles: () -> Unit, onIndustries: () -> Unit, onCompanies: () -> Unit, onSubsidies: () -> Unit, onGoals: () -> Unit, onContracts: (() -> Unit)?, onChronicle: () -> Unit, onTitle: () -> Unit, onClose: () -> Unit) {
     val trying = onEditor != null
     var leaving by remember { mutableStateOf(false) }
-    // Each entry's words, glyph, whether it's the main one, and what it does.
-    class Entry(val text: String, val glyph: Glyph, val primary: Boolean = false, val onClick: () -> Unit)
     val game = listOfNotNull(
-        onEditor?.let { Entry(stringResource(Res.string.back_to_editor), Glyph.Land, onClick = it) },
-        if (canSave) Entry(stringResource(if (saved) Res.string.saved else Res.string.save), Glyph.Save, !saved, onSave) else null,
-        if (!trying) Entry(stringResource(Res.string.load), Glyph.Folder, onClick = onLoad) else null,
-        if (!trying) Entry(stringResource(Res.string.new_game), Glyph.Plus, onClick = onNew) else null,
-        if (!trying) Entry(stringResource(Res.string.multiplayer), Glyph.People, onClick = onPlayers) else null,
-        Entry(stringResource(Res.string.settings), Glyph.Gear, onClick = onSettings),
-        Entry(stringResource(if (leaving) Res.string.leave_unsaved else Res.string.title_screen), Glyph.Exit, leaving) {
+        onEditor?.let { MenuEntry(stringResource(Res.string.back_to_editor), Glyph.Land, onClick = it) },
+        if (canSave) MenuEntry(stringResource(if (saved) Res.string.saved else Res.string.save), Glyph.Save, !saved, onSave) else null,
+        if (!trying) MenuEntry(stringResource(Res.string.load), Glyph.Folder, onClick = onLoad) else null,
+        if (!trying) MenuEntry(stringResource(Res.string.new_game), Glyph.Plus, onClick = onNew) else null,
+        if (!trying && onPlayers != null) MenuEntry(stringResource(Res.string.multiplayer), Glyph.People, onClick = onPlayers) else null,
+        MenuEntry(stringResource(Res.string.settings), Glyph.Gear, onClick = onSettings),
+        MenuEntry(stringResource(if (leaving) Res.string.leave_unsaved else Res.string.title_screen), Glyph.Exit, leaving) {
             if (!trying || leaving) onTitle() else leaving = true
         },
     )
     val world = listOfNotNull(
-        Entry(stringResource(Res.string.overview_map), Glyph.Map, onClick = onMap),
-        Entry(stringResource(Res.string.finances), Glyph.Graph, onClick = onFinances),
-        Entry(stringResource(Res.string.vehicles), Glyph.Train, onClick = onVehicles),
-        Entry(stringResource(Res.string.industries), Glyph.Factory, onClick = onIndustries),
-        Entry(stringResource(Res.string.companies), Glyph.Briefcase, onClick = onCompanies),
-        Entry(stringResource(Res.string.subsidies), Glyph.Money, onClick = onSubsidies),
-        Entry(stringResource(Res.string.goals), Glyph.Flag, onClick = onGoals),
-        onContracts?.let { Entry(stringResource(Res.string.contracts), Glyph.Package, onClick = it) },
-        Entry(stringResource(Res.string.chronicle), Glyph.Newspaper, onClick = onChronicle),
+        MenuEntry(stringResource(Res.string.overview_map), Glyph.Map, onClick = onMap),
+        MenuEntry(stringResource(Res.string.finances), Glyph.Graph, onClick = onFinances),
+        MenuEntry(stringResource(Res.string.vehicles), Glyph.Train, onClick = onVehicles),
+        MenuEntry(stringResource(Res.string.industries), Glyph.Factory, onClick = onIndustries),
+        MenuEntry(stringResource(Res.string.companies), Glyph.Briefcase, onClick = onCompanies),
+        MenuEntry(stringResource(Res.string.subsidies), Glyph.Money, onClick = onSubsidies),
+        MenuEntry(stringResource(Res.string.goals), Glyph.Flag, onClick = onGoals),
+        onContracts?.let { MenuEntry(stringResource(Res.string.contracts), Glyph.Package, onClick = it) },
+        MenuEntry(stringResource(Res.string.chronicle), Glyph.Newspaper, onClick = onChronicle),
     )
     Window(stringResource(Res.string.menu), onClose, Glyph.Menu) {
         Head(stringResource(Res.string.menu_head_game))

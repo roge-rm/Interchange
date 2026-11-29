@@ -1,10 +1,10 @@
 package com.rm.interchange.map.gl
 
+import com.rm.interchange.platform.PlatformLock
+import com.rm.interchange.platform.withLock
 import com.rm.interchange.map.View
 import com.rm.interchange.map.ViewAt
-import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.Volatile
-import kotlin.concurrent.withLock
 import kotlin.math.roundToInt
 
 /** A label image waiting to go up onto the label atlas: its place there and its pixels, ARGB unpremultiplied. */
@@ -37,7 +37,7 @@ internal class LabelAtlas(private val first: Int = SIDE) {
     private var frame = 0
     /** The frame the page was last found full with too little unused to start again. */
     private var stuck = -1
-    private val lock = ReentrantLock()
+    private val lock = PlatformLock()
     private var waiting = ArrayList<LabelUpload>()
     private var waitingGen = 0
     private var waitingSide = first
@@ -142,7 +142,7 @@ internal class LabelAtlas(private val first: Int = SIDE) {
      * drawing uses. Images for a newer page wait till a batch using it comes.
      */
     fun take(gen: Int): LabelUploads? = lock.withLock {
-        if (waiting.isEmpty() || waitingGen != gen) return null
+        if (waiting.isEmpty() || waitingGen != gen) return@withLock null
         val t = waiting
         waiting = ArrayList()
         LabelUploads(waitingGen, waitingSide, t)

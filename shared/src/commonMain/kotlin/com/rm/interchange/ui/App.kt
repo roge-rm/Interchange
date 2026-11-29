@@ -199,7 +199,11 @@ import com.rm.interchange.sim.sound.WorldSound
 import com.rm.interchange.sim.sound.newsShot
 import kotlin.time.TimeSource
 import com.rm.interchange.res.*
+import com.rm.interchange.net.LanDiscovery
+import com.rm.interchange.platform.ioDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringArrayResource
@@ -349,12 +353,31 @@ private fun Root(settings: Settings) {
                 else if (testing == null) SavedGames.save(r, SavedGames.AUTOSAVE)
             }
         }
+        Lifecycle.onQuit = { done ->
+            val r = runner
+            val wasEditing = editing
+            if (r == null || r.remote != null || !wasEditing && testing != null) {
+                done()
+            } else {
+                r.onGameThread { g ->
+                    try {
+                        if (wasEditing) SavedScenarios.autosaveEditor(g.world)
+                        else SavedGames.writeAutosave(Save.write(g.world), g.world, r.company)
+                    } catch (e: Exception) {
+                        logLine("autosave: ${e.message}")
+                    } finally {
+                        done()
+                    }
+                }
+            }
+        }
         Lifecycle.onShow = {
             shown = true
             AudioEngine.pause(false)
         }
         onDispose {
             Lifecycle.onHide = null
+            Lifecycle.onQuit = null
             Lifecycle.onShow = null
         }
     }
@@ -372,12 +395,15 @@ private fun Root(settings: Settings) {
     }
 
     // The host last closed, stopping on a thread of its own; opening again waits for it so the port is free.
-    val closing = remember { java.util.concurrent.atomic.AtomicReference<Thread?>(null) }
+    var closing by remember { mutableStateOf<Job?>(null) }
 
     /** Stops [h] off the main thread, after any host already stopping, so waiting on the last waits on them all. */
     fun stopHost(h: Host) {
-        val before = closing.get()
-        closing.set(Thread { before?.join(); h.stop() }.apply { start() })
+        val before = closing
+        closing = CoroutineScope(ioDispatcher).launch {
+            before?.join()
+            h.stop()
+        }
     }
 
     /** Closes the game to players, off the main thread. */
@@ -496,7 +522,7 @@ private fun Root(settings: Settings) {
     /** Opens the game to players on the network, as the company played here; the port is taken off the main thread. */
     fun openToPlayers(password: String) {
         val r = runner ?: return
-        if (opening || host != null || r.remote != null) return
+        if (!LanDiscovery.available || opening || host != null || r.remote != null) return
         opening = true
         hostProblem = null
         val company = r.game?.world?.companies?.getOrNull(r.company)?.name ?: "Interchange"
@@ -508,9 +534,18 @@ private fun Root(settings: Settings) {
             var made: Host? = null
             var kept = false
             try {
-                val result = withContext(Dispatchers.IO) {
-                    closing.get()?.join()
-                    runCatching { Host(r, name, password = password, hostName = me, hostCompany = r.company, packBytes = InstalledPacks::zip).also { it.log = ::logLine; made = it; it.start() } }
+                closing?.join()
+                val result = withContext(ioDispatcher) {
+                    runCatching {
+                        Host(
+                            r, name, password = password, hostName = me, hostCompany = r.company,
+                            packBytes = InstalledPacks::zip, webSocketPort = 0,
+                        ).also { h ->
+                            h.log = ::logLine
+                            made = h
+                            h.start()
+                        }
+                    }
                 }
                 // Kept only if the game it was opened for is still running.
                 result.onSuccess { h -> if (runner === r) { host = h; kept = true } }
@@ -786,7 +821,7 @@ private fun Root(settings: Settings) {
                 onSave = { runner?.let { r -> SavedGames.save(r) { scope.launch { saves = SavedGames.list(); saved = true } } } },
                 onLoad = { saves = SavedGames.list(); window = Win.Load },
                 onNew = { window = null; editorNew = false; screen = Screen.NewGame },
-                onPlayers = { hostProblem = null; window = Win.Players },
+                onPlayers = if (LanDiscovery.available || runner?.remote != null) ({ hostProblem = null; window = Win.Players }) else null,
                 onSettings = { window = Win.Settings },
                 onMap = { window = Win.Map },
                 onFinances = { window = Win.Finances },
@@ -1532,7 +1567,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
     val measurer = rememberCappedMeasurer()
     // Money as the language writes it, for drawing over the map outside composition.
     val moneyPattern = stringResource(Res.string.money, "%s")
-    BoxWithConstraints(Modifier.fillMaxSize().background(c.page)) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val layout = screenLayout(maxWidth, maxHeight)
         // A buying list takes up to a good share of an upright screen; on a short one, whatever its card has left.
         val listHeight = if (layout.short) maxHeight else (maxHeight * 0.42f).coerceIn(160.dp, 400.dp)
