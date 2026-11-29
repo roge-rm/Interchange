@@ -1,10 +1,12 @@
 package com.rm.interchange.map.gl
 
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import com.rm.interchange.map.Atlas
@@ -18,7 +20,10 @@ internal actual fun GlMapSurface(scene: GlScene, page: Int, modifier: Modifier) 
         surface.start()
         onDispose { surface.stop() }
     }
-    Spacer(modifier.onSizeChanged(surface::resize))
+    Canvas(modifier.onSizeChanged(surface::resize)) {
+        // Skiko clears its canvas to white. Let the WebGL map show through.
+        drawRect(Color.Transparent, blendMode = BlendMode.Clear)
+    }
 }
 
 private class BrowserMapSurface(private val scene: GlScene, private val page: Int) {
