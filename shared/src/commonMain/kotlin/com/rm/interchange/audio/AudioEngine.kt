@@ -1,7 +1,14 @@
 package com.rm.interchange.audio
 
+import com.rm.interchange.platform.logLine
+import com.rm.interchange.res.Res
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.ExperimentalResourceApi
 import kotlin.concurrent.Volatile
-import kotlin.random.Random
 
 /**
  * The sound engine, on its own audio thread. The game never waits on it:
@@ -18,16 +25,18 @@ object AudioEngine {
     /** Opens the output and starts the synth with room for [voiceBudget] voices at once. */
     fun start(voiceBudget: Int) {
         if (!available || running) return
-        running = runCatching { Synth.nativeStart(voiceBudget) }.getOrDefault(false)
+        val started = runCatching { Synth.nativeStart(voiceBudget) }.getOrDefault(false)
         lastGains = null
-        lastMusicYear = 0
-        lastMusicSeason = -1
+        requestedTrack = -1
+        installedTracks.fill(false)
+        running = started
     }
 
     fun stop() {
         if (!available || !running) return
-        Synth.nativeStop()
         running = false
+        musicLoad?.cancel()
+        Synth.nativeStop()
     }
 
     /** Put away, the output stops. Brought back, it picks up where it was. */
@@ -70,20 +79,52 @@ object AudioEngine {
 
     /**
      * The game [year] and [season] (0 spring, 1 summer, 2 autumn, 3 winter) for the music, which
-     * picks its style and key from them at the start of each piece. Year 0 fades it out. Its
-     * loudness is the MUSIC bus in [busGains], 0 for off.
+     * picks the next recording from them. Year 0 fades out; the MUSIC bus controls loudness.
      */
-    fun music(year: Int, season: Int) {
-        if (!running || (year == lastMusicYear && season == lastMusicSeason)) return
-        lastMusicYear = year
-        lastMusicSeason = season
-        Synth.nativeMusic(year, season, musicSeed)
+    @OptIn(ExperimentalResourceApi::class)
+    fun music(scope: CoroutineScope, year: Int, season: Int) {
+        if (!running) return
+        val era = when {
+            year < 1918 -> 0
+            year < 1952 -> 1
+            year < 1978 -> 2
+            year < 2000 -> 3
+            year < 2040 -> 4
+            else -> 5
+        }
+        val track = if (year <= 0) -1 else era * 2 + if (season >= 2) 1 else 0
+        if (track == requestedTrack) return
+        requestedTrack = track
+        musicLoad?.cancel()
+        Synth.nativeMusic(track)
+        if (track < 0 || installedTracks[track]) return
+        musicLoad = scope.launch {
+            val seasonName = if (track % 2 == 0) "summer" else "winter"
+            val path = "files/music/${musicEras[era]}_$seasonName.ogg"
+            repeat(3) { attempt ->
+                if (attempt > 0) delay(2_000)
+                if (requestedTrack != track || !running) return@launch
+                try {
+                    val bytes = Res.readBytes(path)
+                    if (requestedTrack != track || !running) return@launch
+                    if (Synth.nativeMusicData(track, bytes)) {
+                        installedTracks[track] = true
+                        return@launch
+                    }
+                    logLine("Interchange music: could not install $path")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logLine("Interchange music: $path: ${e.message}")
+                }
+            }
+        }
     }
 
-    private var lastMusicYear = 0
-    private var lastMusicSeason = -1
-    // New tunes each time the app starts.
-    private val musicSeed = Random.nextInt()
+    private val musicEras = listOf("1905_parlour", "1935_swing", "1965_sixties", "1990_synth_pop", "2020_ambient", "2060_future")
+    private val installedTracks = BooleanArray(musicEras.size * 2)
+    private var requestedTrack = -1
+    private var musicLoad: Job? = null
 
     /** Voices sounding now. */
     val activeVoices: Int get() = if (running) Synth.nativeActiveVoices() else 0
@@ -100,5 +141,6 @@ internal expect object Synth {
     fun nativeEvent(recipe: Int, flags: Int, seed: Int, delay: Float, params: FloatArray)
     fun nativeBusGains(gains: FloatArray)
     fun nativeRoom(amount: Float)
-    fun nativeMusic(year: Int, season: Int, seed: Int)
+    fun nativeMusic(track: Int)
+    fun nativeMusicData(track: Int, data: ByteArray): Boolean
 }

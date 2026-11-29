@@ -147,7 +147,7 @@ float materialGain(int m) {
 }  // namespace
 
 Synth::Synth(float sampleRate, int voiceBudget)
-    : sampleRate_(sampleRate), voiceBudget_(std::min(voiceBudget, kMaxVoices)), music_(sampleRate) {
+    : sampleRate_(sampleRate), voiceBudget_(std::min(voiceBudget, kMaxVoices)), music_(sampleRate), recordings_(sampleRate) {
     for (int b = 0; b < bus::COUNT; ++b) {
         busTarget_[b].store(1.0f);
         bus_[b].value = 1.0f;
@@ -162,6 +162,7 @@ void Synth::setSampleRate(float sampleRate) {
     for (Voice& v : voices_) v.active = false;
     tune();
     music_.setSampleRate(sampleRate);
+    recordings_.setSampleRate(sampleRate);
 }
 
 /** Everything worked out from the rate. The reverb's lines are made again, empty. */
@@ -1203,13 +1204,18 @@ void Synth::render(float* out, int frames) {
             if (v.active && !(continuous(v.recipe) && v.held)) v.active = false;
         }
         music_.idle();
+        recordings_.idle();
         std::memset(out, 0, sizeof(float) * 2 * static_cast<size_t>(frames));
         return;
     }
 
     // Music is only worked out while its bus is up or still fading.
     const bool music = busTargets[bus::MUSIC] > 0.0f || bus_[bus::MUSIC].value > 1e-5f;
-    if (!music) music_.idle();
+    const bool recorded = recordings_.enabled();
+    if (!music) {
+        music_.idle();
+        recordings_.idle();
+    }
 
     for (int n = 0; n < frames; ++n) {
         float busL[bus::COUNT] = {}, busR[bus::COUNT] = {};
@@ -1225,7 +1231,10 @@ void Synth::render(float* out, int frames) {
             // News chimes and alerts duck the music; clicks don't.
             if (b == bus::UI && v.recipe != recipe::CLICK) alert = true;
         }
-        if (music) music_.next(busL[bus::MUSIC], busR[bus::MUSIC]);
+        if (music) {
+            if (recorded) recordings_.next(busL[bus::MUSIC], busR[bus::MUSIC]);
+            else music_.next(busL[bus::MUSIC], busR[bus::MUSIC]);
+        }
         duck_ += ((alert ? kDuck : 1.0f) - duck_) * (alert ? duckDown_ : duckUp_);
         float l = 0, r = 0, musicMono = 0;
         for (int b = 0; b < bus::COUNT; ++b) {
@@ -1239,7 +1248,7 @@ void Synth::render(float* out, int frames) {
         }
         // The world's reverb follows the town's room; the music keeps its own amount.
         float room = room_.next(roomTarget);
-        float send = ((l + r) * 0.5f - musicMono) * room + musicMono * kMusicRoom;
+        float send = ((l + r) * 0.5f - musicMono) * room + (recorded ? 0.0f : musicMono * kMusicRoom);
         l += reverb(send, 0);
         r += reverb(send, 1);
 

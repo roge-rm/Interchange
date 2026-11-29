@@ -102,6 +102,7 @@ public:
      * Year 0 fades the music out. How loud it is goes by the MUSIC bus gain; at 0 it isn't worked out.
      */
     void setMusic(int year, int season, uint32_t seed) { music_.set(year, season, seed); }
+    RecordedMusic& recordings() { return recordings_; }
 
     /** The music's level under news chimes and alerts, 1 when nothing ducks it. */
     float musicDuck() const { return duck_; }
@@ -169,6 +170,7 @@ private:
     int allpassIndex_[2][2] = {};
 
     Music music_;
+    RecordedMusic recordings_;
     float duck_ = 1.0f;
     float duckDown_ = 0, duckUp_ = 0;
 

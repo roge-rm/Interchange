@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstddef>
 
 #include "dsp.h"
 
@@ -23,6 +24,45 @@ constexpr int COUNT = 6;
 
 /** The style for a game year. */
 int musicStyleOf(int year);
+
+/** A stereo Vorbis soundtrack. Track data is installed once, before the mixer reads it. */
+class RecordedMusic {
+public:
+    static constexpr int kTracks = 12;
+    static constexpr int kMaxTrackBytes = 1250000;
+
+    explicit RecordedMusic(float sampleRate) { setSampleRate(sampleRate); }
+    ~RecordedMusic();
+    bool install(int track, const unsigned char* data, int length);
+    void select(int track) { selected_.store(track, std::memory_order_release); }
+    bool enabled() const { return selected_.load(std::memory_order_relaxed) != -2; }
+    void setSampleRate(float rate);
+    void idle();
+    void next(float& left, float& right);
+
+private:
+    struct Track;
+    bool open(int track);
+    bool frame(float* stereo);
+    void close();
+
+    std::atomic<int> selected_{-2}; // -2 uses the sequencer, -1 is quiet
+    std::atomic<Track*> tracks_[kTracks]{};
+    alignas(std::max_align_t) char arena_[512 * 1024];
+    void* decoder_ = nullptr;
+    float** packet_ = nullptr;
+    int packetOffset_ = 0;
+    int packetLength_ = 0;
+    int activeTrack_ = -1;
+    int gap_ = 0;
+    float rate_ = 0;
+    float step_ = 0;
+    float fraction_ = 0;
+    float volume_ = 0;
+    float from_[2]{};
+    float to_[2]{};
+    bool lastFrame_ = false;
+};
 
 /** Seasons as the game sends them. */
 namespace musicSeason {

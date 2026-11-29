@@ -58,9 +58,21 @@ Java_com_rm_interchange_audio_Synth_nativeBusGains(JNIEnv* env, jobject, jfloatA
     activeSynth()->setBusGains(copy);
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_rm_interchange_audio_Synth_nativeMusicData(JNIEnv* env, jobject, jint track, jbyteArray data) {
+    auto* synth = activeSynth();
+    if (!synth) return false;
+    const auto length = env->GetArrayLength(data);
+    jbyte* bytes = env->GetByteArrayElements(data, nullptr);
+    if (!bytes) return false;
+    const bool installed = synth->recordings().install(track, reinterpret_cast<const unsigned char*>(bytes), length);
+    env->ReleaseByteArrayElements(data, bytes, JNI_ABORT);
+    return installed;
+}
+
 JNIEXPORT void JNICALL
-Java_com_rm_interchange_audio_Synth_nativeMusic(JNIEnv*, jobject, jint year, jint season, jint seed) {
-    if (activeSynth()) activeSynth()->setMusic(year, season, static_cast<uint32_t>(seed));
+Java_com_rm_interchange_audio_Synth_nativeMusic(JNIEnv*, jobject, jint track) {
+    if (auto* synth = activeSynth()) synth->recordings().select(track);
 }
 
 JNIEXPORT jint JNICALL

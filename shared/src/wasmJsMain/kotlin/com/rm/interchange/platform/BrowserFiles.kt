@@ -28,7 +28,7 @@ internal class BrowserFiles(private val store: JsAny) : Files {
     }
 }
 
-private fun browserBytes(data: ByteArray): JsAny = withScopedMemoryAllocator { allocator ->
+internal fun browserBytes(data: ByteArray): JsAny = withScopedMemoryAllocator { allocator ->
     val buffer = allocator.allocate(data.size)
     for (i in data.indices) (buffer + i).storeByte(data[i])
     bytesFromWasm(buffer.address.toInt(), data.size)

@@ -1228,7 +1228,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     }
                 }
                 if (AudioEngine.running) {
-                    AudioEngine.music(out.year, out.season)
+                    AudioEngine.music(this, out.year, out.season)
                     AudioEngine.scene(out.count, out.keys, out.recipes, out.flags, out.params)
                     for (shot in out.shots) AudioEngine.event(shot.recipe, shot.params, shot.delay, flags = shot.flags)
                 }
@@ -1236,7 +1236,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         } finally {
             if (AudioEngine.running) {
                 AudioEngine.scene(0, IntArray(0), IntArray(0), IntArray(0), FloatArray(0))
-                AudioEngine.music(0, 0)
+                AudioEngine.music(this, 0, 0)
             }
         }
     }

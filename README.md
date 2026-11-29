@@ -115,4 +115,6 @@ The release script, [tools/build-release.sh](tools/build-release.sh), builds the
 
 ## Licence
 
+Music made in Acidulous.
+
 GPL 3.0. See [LICENSE](LICENSE).

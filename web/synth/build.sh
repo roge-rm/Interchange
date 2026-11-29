@@ -10,7 +10,7 @@ mkdir -p "$OUT"
 em++ -O3 -std=c++17 -fno-exceptions -fno-rtti \
     -I"$CPP" synth_web.cpp "$CPP/synth/synth.cpp" "$CPP/synth/music.cpp" \
     -o "$OUT/synth.wasm" \
-    --no-entry -sSTANDALONE_WASM=1 -sINITIAL_MEMORY=4MB -sALLOW_MEMORY_GROWTH=0 \
+    --no-entry -sSTANDALONE_WASM=1 -sINITIAL_MEMORY=20MB -sALLOW_MEMORY_GROWTH=0 -sABORTING_MALLOC=0 \
     -sSTACK_SIZE=128KB -sFILESYSTEM=0 -sMALLOC=emmalloc
 cp synth-worklet.js "$OUT/"
 ls -la "$OUT"

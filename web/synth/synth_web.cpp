@@ -18,6 +18,7 @@ int flags[interchange::kMaxSceneEntries];
 float params[interchange::kMaxSceneEntries * interchange::kParams];
 float gains[interchange::bus::COUNT];
 float out[2 * 1024];
+unsigned char musicData[interchange::RecordedMusic::kMaxTrackBytes];
 
 }  // namespace
 
@@ -72,8 +73,14 @@ EMSCRIPTEN_KEEPALIVE void synth_room(float amount) {
     if (synth) synth->setRoom(amount);
 }
 
-EMSCRIPTEN_KEEPALIVE void synth_music(int year, int season, int seed) {
-    if (synth) synth->setMusic(year, season, static_cast<uint32_t>(seed));
+EMSCRIPTEN_KEEPALIVE void synth_music(int track) {
+    if (synth) synth->recordings().select(track);
+}
+
+EMSCRIPTEN_KEEPALIVE unsigned char* synth_music_data() { return musicData; }
+EMSCRIPTEN_KEEPALIVE int synth_music_capacity() { return sizeof(musicData); }
+EMSCRIPTEN_KEEPALIVE void synth_music_install(int track, int length) {
+    if (synth) synth->recordings().install(track, musicData, length);
 }
 
 EMSCRIPTEN_KEEPALIVE int synth_voices() {

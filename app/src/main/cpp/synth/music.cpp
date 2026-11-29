@@ -1,6 +1,7 @@
 #include "music.h"
 
 #include <cmath>
+#include <cstring>
 
 namespace interchange {
 
@@ -721,6 +722,130 @@ void Music::next(float& left, float& right) {
     left = flush(air_[0].next(l)) * g;
     right = flush(air_[1].next(r)) * g;
     ++now_;
+}
+
+}  // namespace interchange
+
+// stb_vorbis from nothings/stb at 033efa1bcb750136ac98e997d53833b758e0089b.
+#define STB_VORBIS_NO_STDIO
+#define STB_VORBIS_NO_PUSHDATA_API
+#define STB_VORBIS_MAX_CHANNELS 2
+#include "stb_vorbis.c"
+
+#include <memory>
+
+namespace interchange {
+
+struct RecordedMusic::Track {
+    std::unique_ptr<unsigned char[]> data;
+    int length;
+};
+
+RecordedMusic::~RecordedMusic() {
+    close();
+    for (auto& slot : tracks_) delete slot.load(std::memory_order_relaxed);
+}
+
+bool RecordedMusic::install(int track, const unsigned char* data, int length) {
+    if (track < 0 || track >= kTracks || !data || length <= 0 || length > kMaxTrackBytes) return false;
+    auto& slot = tracks_[track];
+    if (slot.load(std::memory_order_acquire)) return true;
+    std::unique_ptr<Track> copy(new (std::nothrow) Track{});
+    if (!copy) return false;
+    copy->data.reset(new (std::nothrow) unsigned char[length]);
+    if (!copy->data) return false;
+    std::memcpy(copy->data.get(), data, length);
+    copy->length = length;
+    Track* empty = nullptr;
+    if (slot.compare_exchange_strong(empty, copy.get(), std::memory_order_release)) copy.release();
+    return true;
+}
+
+void RecordedMusic::close() {
+    if (decoder_) stb_vorbis_close(static_cast<stb_vorbis*>(decoder_));
+    decoder_ = nullptr;
+    activeTrack_ = -1;
+}
+
+void RecordedMusic::setSampleRate(float rate) {
+    close();
+    gap_ = 0;
+    rate_ = rate;
+}
+
+void RecordedMusic::idle() {
+    if (selected_.load(std::memory_order_acquire) < 0) {
+        close();
+        gap_ = 0;
+    }
+}
+
+bool RecordedMusic::frame(float* stereo) {
+    if (packetOffset_ >= packetLength_) {
+        packetLength_ = stb_vorbis_get_frame_float(static_cast<stb_vorbis*>(decoder_), nullptr, &packet_);
+        packetOffset_ = 0;
+        if (!packetLength_) return false;
+    }
+    stereo[0] = packet_[0][packetOffset_];
+    stereo[1] = packet_[1][packetOffset_++];
+    return true;
+}
+
+bool RecordedMusic::open(int track) {
+    if (track >= kTracks) return false;
+    auto* asset = tracks_[track].load(std::memory_order_acquire);
+    if (!asset) return false;
+    const stb_vorbis_alloc bank{arena_, static_cast<int>(sizeof(arena_))};
+    auto* decoder = stb_vorbis_open_memory(asset->data.get(), asset->length, nullptr, &bank);
+    if (!decoder) return false;
+    const auto info = stb_vorbis_get_info(decoder);
+    if (info.channels != 2 || !info.sample_rate) {
+        stb_vorbis_close(decoder);
+        return false;
+    }
+    decoder_ = decoder;
+    activeTrack_ = track;
+    step_ = static_cast<float>(info.sample_rate) / rate_;
+    fraction_ = 0;
+    volume_ = 0;
+    packetLength_ = packetOffset_ = 0;
+    if (frame(from_) && frame(to_)) {
+        lastFrame_ = false;
+        return true;
+    }
+    close();
+    return false;
+}
+
+void RecordedMusic::next(float& left, float& right) {
+    const int wanted = selected_.load(std::memory_order_acquire);
+    if (!decoder_) {
+        if (wanted < 0) { gap_ = 0; return; }
+        if (gap_ > 0) { --gap_; return; }
+        if (!open(wanted)) { gap_ = static_cast<int>(rate_); return; }
+    }
+    // The masters have their own tails. Keep the music under the world mix.
+    constexpr float level = 0.43f;
+    if (wanted >= 0) volume_ = std::min(level, volume_ + level / (0.10f * rate_));
+    else {
+        volume_ -= level / (0.30f * rate_);
+        if (volume_ <= 0) { close(); gap_ = 0; return; }
+    }
+    left = (from_[0] + (to_[0] - from_[0]) * fraction_) * volume_;
+    right = (from_[1] + (to_[1] - from_[1]) * fraction_) * volume_;
+    fraction_ += step_;
+    while (fraction_ >= 1.0f) {
+        fraction_ -= 1.0f;
+        if (lastFrame_) {
+            const int seconds = (activeTrack_ % 2 ? 33 : 18) + (activeTrack_ * 13 % 26);
+            close();
+            gap_ = static_cast<int>(seconds * rate_);
+            break;
+        }
+        from_[0] = to_[0];
+        from_[1] = to_[1];
+        if (!frame(to_)) lastFrame_ = true;
+    }
 }
 
 }  // namespace interchange

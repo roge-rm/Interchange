@@ -37,7 +37,7 @@ shared=$(module_build shared)
 heavy build ./gradlew "${gradle_args[@]}" :app:assembleRelease
 nice -n 10 ionice -c 2 -n 7 heavy build ./gradlew "${gradle_args[@]}" \
     --no-daemon --no-parallel --max-workers=1 \
-    '-Dorg.gradle.jvmargs=-Xmx7g -XX:MaxMetaspaceSize=1g -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8' \
+    '-Dorg.gradle.jvmargs=-Xmx7g -XX:MaxMetaspaceSize=1g -XX:ActiveProcessorCount=2 -XX:TieredStopAtLevel=1 -Dfile.encoding=UTF-8' \
     -Pkotlin.compiler.execution.strategy=in-process -Pkotlin.daemon.useFallbackStrategy=false \
     :shared:wasmJsBrowserDistribution
 heavy build ./gradlew "${gradle_args[@]}" :desktop:debAmd64 :desktop:debArm64 :desktop:appImageAmd64 :desktop:appImageArm64 :desktop:windowsX64
@@ -64,6 +64,8 @@ web=$shared/dist/wasmJs/productionExecutable
 for file in index.html loading.js load-sizes.json interchange.js synth.wasm synth-worklet.js base/manifest.json; do
     test -f "$web/$file" || { echo "Missing browser release file: $file" >&2; exit 1; }
 done
+music=("$web"/composeResources/com.rm.interchange.res/files/music/*.ogg)
+[[ ${#music[@]} == 12 ]] || { echo "Browser release needs all twelve music tracks" >&2; exit 1; }
 python3 -m zipfile -c "$stage/interchange-$version-web.zip" "$web"/*
 (
     cd "$stage"

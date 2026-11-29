@@ -53,7 +53,13 @@ class InterchangeSynth extends AudioWorkletProcessor {
         e.synth_bus_gains();
         break;
       case 'music':
-        e.synth_music(m.year, m.season, m.seed);
+        e.synth_music(m.track);
+        break;
+      case 'musicData':
+        if (m.data.length <= e.synth_music_capacity()) {
+          new Uint8Array(e.memory.buffer, e.synth_music_data(), m.data.length).set(m.data);
+          e.synth_music_install(m.track, m.data.length);
+        }
         break;
       case 'room':
         e.synth_room(m.amount);

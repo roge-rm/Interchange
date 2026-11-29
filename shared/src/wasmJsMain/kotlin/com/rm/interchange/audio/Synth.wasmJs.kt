@@ -2,6 +2,7 @@
 
 package com.rm.interchange.audio
 
+import com.rm.interchange.platform.browserBytes
 import kotlin.js.ExperimentalWasmJsInterop
 
 /**
@@ -52,7 +53,8 @@ internal actual object Synth {
     }
 
     actual fun nativeRoom(amount: Float) = sendRoom(amount.toDouble())
-    actual fun nativeMusic(year: Int, season: Int, seed: Int) = sendMusic(year, season, seed)
+    actual fun nativeMusic(track: Int) = sendMusic(track)
+    actual fun nativeMusicData(track: Int, data: ByteArray): Boolean = sendMusicData(track, browserBytes(data))
 
     /** The synth's parameters per sound (kParams in synth.h). */
     private const val PARAMS = 9
@@ -163,7 +165,14 @@ private fun sendRoom(amount: Double): Unit = js("""{
     if (s && s.send) s.send({ type: 'room', amount });
 }""")
 
-private fun sendMusic(year: Int, season: Int, seed: Int): Unit = js("""{
+private fun sendMusic(track: Int): Unit = js("""{
     const s = globalThis.__interchangeSynth;
-    if (s && s.send) s.send({ type: 'music', year, season, seed });
+    if (s && s.send) s.send({ type: 'music', track });
+}""")
+
+private fun sendMusicData(track: Int, data: JsAny): Boolean = js("""{
+    const s = globalThis.__interchangeSynth;
+    if (!s || !s.send) return false;
+    s.send({ type: 'musicData', track, data }, [data.buffer]);
+    return true;
 }""")
