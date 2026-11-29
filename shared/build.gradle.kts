@@ -83,6 +83,19 @@ compose.resources {
     publicResClass = false
 }
 
+val browserDistribution = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
+tasks.matching { it.name == "wasmJsBrowserDistribution" }.configureEach {
+    val output = browserDistribution
+    doLast {
+        val folder = output.get().asFile
+        val assets = folder.listFiles().orEmpty().filter {
+            it.name == "interchange.js" || (it.extension == "wasm" && it.name != "synth.wasm")
+        }
+        File(folder, "load-sizes.json").writeText(assets.sortedBy { it.name }
+            .joinToString(",", "{", "}") { "\"${it.name}\":${it.length()}" })
+    }
+}
+
 // The resource copy only adds and replaces files, so art taken out of composeResources would stay in the APK. Start
 // each copy from an empty folder.
 tasks.matching { it.name == "copyAndroidMainComposeResourcesToAndroidAssets" }.configureEach {

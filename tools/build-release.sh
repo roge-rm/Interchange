@@ -34,9 +34,12 @@ app=$(module_build app)
 desktop=$(module_build desktop)
 shared=$(module_build shared)
 
-heavy build ./gradlew "${gradle_args[@]}" clean
 heavy build ./gradlew "${gradle_args[@]}" :app:assembleRelease
-heavy build ./gradlew "${gradle_args[@]}" :shared:wasmJsBrowserDistribution
+nice -n 10 ionice -c 2 -n 7 heavy build ./gradlew "${gradle_args[@]}" \
+    --no-daemon --no-parallel --max-workers=1 \
+    '-Dorg.gradle.jvmargs=-Xmx7g -XX:MaxMetaspaceSize=1g -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8' \
+    -Pkotlin.compiler.execution.strategy=in-process -Pkotlin.daemon.useFallbackStrategy=false \
+    :shared:wasmJsBrowserDistribution
 heavy build ./gradlew "${gradle_args[@]}" :desktop:debAmd64 :desktop:debArm64 :desktop:appImageAmd64 :desktop:appImageArm64 :desktop:windowsX64
 
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
@@ -58,7 +61,7 @@ cp "$desktop/deb/interchange_${version}_amd64.deb" "$desktop/deb/interchange_${v
 cp "$desktop/appimage/interchange-$version-x86_64.AppImage" "$desktop/appimage/interchange-$version-aarch64.AppImage" "$stage/"
 cp "$desktop/windows/interchange-$version-setup.exe" "$desktop/windows/interchange-$version-windows-x64.zip" "$stage/"
 web=$shared/dist/wasmJs/productionExecutable
-for file in index.html interchange.js synth.wasm synth-worklet.js base/manifest.json; do
+for file in index.html loading.js load-sizes.json interchange.js synth.wasm synth-worklet.js base/manifest.json; do
     test -f "$web/$file" || { echo "Missing browser release file: $file" >&2; exit 1; }
 done
 python3 -m zipfile -c "$stage/interchange-$version-web.zip" "$web"/*

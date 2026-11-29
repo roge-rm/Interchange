@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Interchange</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<meta name="theme-color" content="#4A6B3A">
+<meta name="theme-color" content="#121417">
+<meta name="theme-color" content="#d8d2c4" media="(prefers-color-scheme: light)">
 <style>
   html, body { margin: 0; height: 100%; background: #121417; overflow: hidden; }
   #map, #game { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -16,8 +17,14 @@
   #storage-status a { color: #d6e7ff; }
   #storage-status button { font: inherit; }
   canvas { touch-action: none; }
-  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 12px; padding: 16px; text-align: center;
     color: #e8e6e1; font: 16px/1.5 system-ui, sans-serif; }
+  #loading img { width: 96px; height: 96px; border-radius: 22px; }
+  #loading-bar { width: min(320px, 100%); height: 4px; border-radius: 2px; overflow: hidden;
+    visibility: hidden; background: #80808055; }
+  #loading-fill { width: 0; height: 100%; background: #709457; }
+  #loading-amount { font-size: 13px; font-variant-numeric: tabular-nums; min-height: 1.5em; }
   @media (prefers-color-scheme: light) {
     html, body { background: #d8d2c4; }
     #loading { color: #22262b; }
@@ -34,7 +41,7 @@
     }));
   })();
 </script>
-<script src="interchange.js" defer></script>
+<script src="loading.js" defer></script>
 </head>
 <body>
 <canvas id="map" hidden></canvas>
@@ -44,6 +51,11 @@
   <button id="storage-retry" type="button"></button>
   <a id="storage-download"></a>
 </div>
-<div id="loading">Loading Interchange…</div>
+<div id="loading">
+  <img src="icon-192.png" alt="">
+  <div id="loading-text" role="status">Loading Interchange…</div>
+  <div id="loading-bar"><div id="loading-fill"></div></div>
+  <div id="loading-amount"></div>
+</div>
 </body>
 </html>
