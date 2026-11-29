@@ -40,7 +40,8 @@ nice -n 10 ionice -c 2 -n 7 heavy build ./gradlew "${gradle_args[@]}" \
     '-Dorg.gradle.jvmargs=-Xmx7g -XX:MaxMetaspaceSize=1g -XX:ActiveProcessorCount=2 -XX:TieredStopAtLevel=1 -Dfile.encoding=UTF-8' \
     -Pkotlin.compiler.execution.strategy=in-process -Pkotlin.daemon.useFallbackStrategy=false \
     :shared:wasmJsBrowserDistribution
-heavy build ./gradlew "${gradle_args[@]}" :desktop:debAmd64 :desktop:debArm64 :desktop:appImageAmd64 :desktop:appImageArm64 :desktop:windowsX64
+heavy build ./gradlew "${gradle_args[@]}" --no-configuration-cache \
+    :desktop:debAmd64 :desktop:debArm64 :desktop:appImageAmd64 :desktop:appImageArm64 :desktop:windowsX64
 
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 if [[ -z $sdk && -f local.properties ]]; then
