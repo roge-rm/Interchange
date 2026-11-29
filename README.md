@@ -1,12 +1,12 @@
 # Interchange
 
-Interchange is a transport game for Android 8.1 or newer based on OpenTTD.
+Interchange is a transport game based on OpenTTD. It runs on Android, Linux, Windows and in a web browser.
 
 Move goods and people by rail, road, water and air. Build your company, upgrade vehicles, lay out railway networks and deal with the weather. Play against computer rivals and other players, or run a company together.
 
 There's a campaign of seven chapters from 1836 on, goals to play for in your own games, and a scenario editor to make your own.
 
-It's at 0.15, playable but still being worked on. Build things, run trains into each other, tell me what works and what doesn't.
+It's playable and still being worked on. Build things, run trains into each other, tell me what works and what doesn't.
 
 Join me in #interchange [on my discord](https://discord.gg/9Wun47jGC6) to talk about the game or report bugs, or open an issue here.
 
@@ -17,19 +17,22 @@ Dan
 
 ## Screenshots
 
+Screenshots from the Android version.
+
 <table>
   <tr>
-    <td align="center" width="33%"><img src="screenshots/station.jpg" width="100%" alt="Three passenger trains in at Maplewood station in July, the town behind"></td>
-    <td align="center" width="33%"><img src="screenshots/winter.jpg" width="100%" alt="Buses in the snow in Port Albert in March, a train passing through the spruce below"></td>
-    <td align="center" width="33%"><img src="screenshots/junction.jpg" width="100%" alt="An ore train and a passenger train on the curved junction outside Maplewood in October"></td>
+    <td align="center" width="25%"><img src="screenshots/station.jpg" width="100%" alt="Three passenger trains at Maplewood station in July"></td>
+    <td align="center" width="25%"><img src="screenshots/winter.jpg" width="100%" alt="Road traffic and a train in snowy Port Albert in March"></td>
+    <td align="center" width="25%"><img src="screenshots/water.jpg" width="100%" alt="Ferries and other ships in Port Albert harbour in September 1969"></td>
+    <td align="center" width="25%"><img src="screenshots/airport.jpg" width="100%" alt="Airliners on the runway at Saint-Rémi-Sud airport, with Dorval, its buses and the railway beside it, in 1962"></td>
   </tr>
+</table>
+
+<table>
   <tr>
-    <td align="center" width="33%"><img src="screenshots/airport.jpg" width="100%" alt="Airliners on the runway at Saint-Rémi-Sud airport, with Dorval, its buses and the railway beside it, in 1962"></td>
     <td align="center" width="33%"><img src="screenshots/early.jpg" width="100%" alt="A steam train with wooden coaches below Port Albert in 1861, horse wagons on Church Street and a flour mill by the line"></td>
+    <td align="center" width="33%"><img src="screenshots/junction.jpg" width="100%" alt="An ore train and a passenger train on the curved junction outside Maplewood in October"></td>
     <td align="center" width="33%"><img src="screenshots/snow-station.jpg" width="100%" alt="A diesel passenger train leaving a snowed-in station on the Canadian Shield"></td>
-  </tr>
-  <tr>
-    <td align="center" width="33%"><img src="screenshots/water.jpg" width="100%" alt="Car ferries, lakers and hovercraft on the harbour at Port Albert in 1969, the docks and the town on the shore"></td>
   </tr>
 </table>
 
@@ -51,11 +54,11 @@ Goals to grow towns, carry cargo and build the company up. The campaign runs fro
 
 ## Playing together
 
-Everyone plays the same game, so building, vehicles and money are the same on every phone. Start your own company, share one, or watch. Everyone needs the same version of Interchange. Android and desktop players can host games. Browser players join by entering the WebSocket URL shown on the host.
+Start your own company, share one or watch. Everyone needs the same version of Interchange.
 
-In a game, open the menu, then Multiplayer, then Open to players. You can set a password. The game keeps running in the background, and the notification has a button to stop.
+To host on Android or desktop, open the menu in a game, choose Multiplayer, then Open to players. You can set a password. On Android, the game keeps running in the background and the notification has a button to stop hosting.
 
-From the title screen, Multiplayer lists the games on your network. Pick one, then start a company, join one or watch. You can also join by address. Packs you don't have are sent when you join. Set a company password in the Players window to keep others out. Chat is the button in the top bar.
+To join, choose Multiplayer from the title screen. Android and desktop list games on your local network and let you enter a server address. In a browser, enter the host's WebSocket URL. Packs you need are sent when you join. You can set a company password in the Players window. Chat is in the top bar.
 
 ### Running a server
 
@@ -72,18 +75,29 @@ Android and desktop players on your network find it by themselves. In the browse
 
 ## Installing
 
-For Android, download the signed APK from [GitHub releases](https://github.com/roge-rm/Interchange/releases/latest), or add [my F-Droid repo](https://hunke.ws/fdroid/repo) to your F-Droid client and install Interchange from there. Your phone needs OpenGL ES 3.0.
+See [GitHub releases](https://github.com/roge-rm/Interchange/releases/latest) for published downloads. Desktop and browser builds are planned for 0.16.0.
+
+- **Android** needs Android 8.1 or newer and OpenGL ES 3.0. Download the signed APK or add [my F-Droid repo](https://hunke.ws/fdroid/repo).
+- **Linux** needs OpenGL 4.2. Install the Debian package or make the AppImage executable and open it. Both are built for x86-64 and ARM64.
+- **Windows** needs an x64 system and OpenGL 4.2. Run the installer or extract the portable zip and open Interchange.
+- **Browser** needs WebGL2 and WebAssembly garbage collection (WasmGC) support. Serve the extracted browser build over HTTP for local testing or HTTPS when hosting it online.
 
 ## Building it
 
-You need a JDK (21 or newer) and the Android SDK.
+Use JDK 21 or newer. The Android build needs the Android SDK and NDK, the desktop build needs CMake and a C++ compiler, and the browser build needs Emscripten for audio.
 
 ```sh
-./gradlew :app:assembleDebug        # the app
-./gradlew :app:assembleFast         # the app, as quick as a release, debug-signed
-./gradlew :sim:jvmTest              # the game's tests
-./gradlew :dedicated:installDist    # the server, without docker
+./gradlew :app:assembleDebug                 # Android APK
+./gradlew :app:assembleFast                  # optimised Android APK, debug-signed
+./gradlew :desktop:run                       # desktop game
+./gradlew :shared:wasmJsBrowserDistribution  # browser build
+./gradlew :sim:jvmTest                       # simulation tests
+./gradlew :dedicated:installDist             # server without Docker
 ```
+
+Serve the contents of `shared/build/dist/wasmJs/productionExecutable` to run the browser build. With `interchange.buildRoot` set, look in `<build root>/<checkout name>/shared/dist/wasmJs/productionExecutable`.
+
+The release script, [tools/build-release.sh](tools/build-release.sh), builds the signed Android APK, desktop packages and browser zip with SHA-256 checksums.
 
 ## How it's laid out
 
@@ -93,7 +107,8 @@ You need a JDK (21 or newer) and the Android SDK.
 | `server` | runs a game on its own thread, for hosting and joining |
 | `net` | messages and connections between players |
 | `shared` | the screen, in Compose Multiplatform |
-| `app` | the Android app |
+| `app`, `desktop` | the Android and desktop apps |
+| `web/synth` | the browser audio build and worklet |
 | `dedicated`, `web-admin`, `docker` | the dedicated server and its admin page |
 | `packs`, `packtool` | the base pack, the pack spec and template, and the tool that checks packs |
 | `tools` | Blender scripts that render the art, and the tool that packs it into sheets |
@@ -101,8 +116,3 @@ You need a JDK (21 or newer) and the Android SDK.
 ## Licence
 
 GPL 3.0. See [LICENSE](LICENSE).
-
-
-The desktop builds need OpenGL 4.2. They come as Debian packages and AppImages for x86-64 and ARM64, and as an installer or portable zip for Windows x64. Install a Debian package with `apt install ./interchange_VERSION_ARCH.deb`, or make the AppImage executable and open it. On Windows, run the installer or extract the zip and open Interchange.
-
-To run from source on Linux or Windows, use `./gradlew :desktop:run`. The browser version needs WebGL2 and Kotlin/Wasm support. To build it, use `./gradlew :shared:wasmJsBrowserDistribution` with Emscripten for sound. Serve the contents of `shared/build/dist/wasmJs/productionExecutable` over HTTP for local testing or HTTPS when hosted. If `interchange.buildRoot` is set, the build folder is under that path.
