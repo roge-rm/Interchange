@@ -339,7 +339,7 @@ fun MapView(
                 val p = event.changes.firstOrNull() ?: continue
                 when (event.type) {
                     PointerEventType.Scroll -> {
-                        val dy = p.scrollDelta.y
+                        val dy = mapWheelSteps(p.scrollDelta.y)
                         if (dy != 0f) {
                             view.zoomAt(WHEEL_ZOOM.pow(-dy), p.position.x, p.position.y, size.width.toFloat(), size.height.toFloat())
                             p.consume()

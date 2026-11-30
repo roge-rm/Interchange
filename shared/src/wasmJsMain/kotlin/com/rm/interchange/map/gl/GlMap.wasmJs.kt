@@ -9,7 +9,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
-import com.rm.interchange.map.Atlas
 import com.rm.interchange.platform.logLine
 
 /** WebGL draws to the canvas under Compose, which keeps the map's input and UI. */
@@ -17,6 +16,7 @@ import com.rm.interchange.platform.logLine
 internal actual fun GlMapSurface(scene: GlScene, page: Int, modifier: Modifier) {
     val surface = remember(scene, page) { BrowserMapSurface(scene, page) }
     DisposableEffect(surface) {
+        scene.loadLevelsOnDemand = true
         surface.start()
         onDispose { surface.stop() }
     }
@@ -47,7 +47,10 @@ private class BrowserMapSurface(private val scene: GlScene, private val page: In
         val gl = WebGl(context)
         this.gl = gl
         renderer = GlMapRenderer(scene, page, gl)
-        listeners = watchContext(canvas, { lost = true }, ::restore)
+        listeners = watchContext(canvas, {
+            lost = true
+            logLine("Interchange map: WebGL2 context lost")
+        }, ::restore)
         scene.requestRender = ::request
         showCanvas(canvas, true)
         restore()
@@ -107,7 +110,7 @@ private class BrowserMapSurface(private val scene: GlScene, private val page: In
     private fun failed(reason: String) {
         logLine("Interchange map: $reason")
         lost = true
-        for (level in 0 until Atlas.LEVELS) scene.uploadFailed(level)
+        scene.surfaceFailed()
     }
 }
 

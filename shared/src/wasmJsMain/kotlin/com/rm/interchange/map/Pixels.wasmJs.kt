@@ -4,9 +4,11 @@ package com.rm.interchange.map
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.graphics.asSkiaBitmap
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.ColorSpace
 import org.jetbrains.skia.ImageInfo
 import kotlin.wasm.unsafe.UnsafeWasmMemoryApi
 import kotlin.wasm.unsafe.withScopedMemoryAllocator
@@ -55,11 +57,51 @@ internal actual fun sameImage(a: ImageBitmap, b: ImageBitmap): Boolean {
     if (a.width != b.width || a.height != b.height) return false
     val first = IntArray(a.width * a.height)
     val second = IntArray(first.size)
-    a.readPixels(first)
-    b.readPixels(second)
+    a.readMapPixels(first)
+    b.readMapPixels(second)
     return first.contentEquals(second)
 }
 
 internal fun browserHeapMb(): Int = js(
     "Math.min(1024, Math.floor((navigator.deviceMemory || 2) * 256))",
 )
+
+internal actual fun ImageBitmap.readMapPixels(pixels: IntArray, x: Int, y: Int, width: Int, height: Int) {
+    val source = asSkiaBitmap().peekPixels()
+    if (source == null) {
+        readPixels(pixels, x, y, width, height)
+        return
+    }
+
+    val target = Bitmap()
+    try {
+        // BGRA in little-endian memory is straight-alpha ARGB as an Int.
+        val rows = minOf(128, height)
+        val rowBytes = width * 4
+        val info = ImageInfo(width, rows, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL, ColorSpace.sRGB)
+        check(target.allocPixels(info, rowBytes))
+        val destination = checkNotNull(target.peekPixels())
+        try {
+            val address = destination.addr
+            withScopedMemoryAllocator { allocator ->
+                val buffer = allocator.allocate(rows * rowBytes)
+                for (row in 0 until height step rows) {
+                    val count = minOf(rows, height - row)
+                    val chunk = if (count == rows) info else info.withHeight(count)
+                    check(source.readPixels(chunk, address, rowBytes, x, y + row))
+                    copyFromSkia(loadedWasm, address, buffer.address.toInt(), count * rowBytes)
+                    val start = row * width
+                    for (i in 0 until width * count) pixels[start + i] = (buffer + i * 4).loadInt()
+                }
+            }
+        } finally {
+            destination.close()
+        }
+    } finally {
+        target.close()
+        source.close()
+    }
+}
+
+private fun copyFromSkia(skia: JsAny, from: Int, to: Int, bytes: Int): Unit =
+    js("new Uint8Array(wasmExports.memory.buffer, to, bytes).set(new Uint8Array(skia._.memory.buffer, from, bytes))")

@@ -6,6 +6,7 @@ import com.rm.interchange.map.Atlas
 import com.rm.interchange.map.TileRecorder
 import com.rm.interchange.map.LevelSheets
 import com.rm.interchange.map.Zoom
+import com.rm.interchange.map.readMapPixels
 import com.rm.interchange.platform.logLine
 import kotlin.time.TimeSource
 
@@ -980,7 +981,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
     private fun rgba(image: ImageBitmap, srcX: Int, srcY: Int, width: Int, height: Int): GlBytes {
         val count = width * height
         if (spritePixels.size < count) spritePixels = IntArray(count)
-        image.readPixels(spritePixels, srcX, srcY, width, height)
+        image.readMapPixels(spritePixels, srcX, srcY, width, height)
         if (strip.size < count * 4) strip = ByteArray(count * 4)
         for (i in 0 until count) {
             val q = spritePixels[i]
@@ -1218,7 +1219,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
      */
     private fun takeLevels(from: Array<LevelSheets?>): Boolean {
         var changed = false
-        while (glGetError() != GL_NO_ERROR) Unit
+        var uploading = false
         for (l in levels.indices) {
             val want = from.getOrNull(l)
             val have = levels[l]
@@ -1232,6 +1233,11 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
                 levels[l] = null
             }
             if (want != null) {
+                if (!uploading) {
+                    // WebGL can wait for the GPU here. Check only when uploading a sheet.
+                    while (glGetError() != GL_NO_ERROR) Unit
+                    uploading = true
+                }
                 // Too big for the GPU's textures, or out of memory for the buffers: the scene drops the level, or if it's
                 // the screen's own, shows the cover that says the map can't be drawn.
                 val t = try {

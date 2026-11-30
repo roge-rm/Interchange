@@ -23,3 +23,6 @@ internal actual fun sameImage(a: ImageBitmap, b: ImageBitmap): Boolean {
     }
     return true
 }
+
+internal actual fun ImageBitmap.readMapPixels(pixels: IntArray, x: Int, y: Int, width: Int, height: Int) =
+    readPixels(pixels, x, y, width, height)

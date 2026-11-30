@@ -80,12 +80,9 @@ private class DesktopSurface(
 
     fun start() {
         window = if (DesktopGlfw.available) {
-            GLFW.glfwDefaultWindowHints()
-            GLFW.glfwWindowHint(GLFW.GLFW_VISIBLE, GLFW.GLFW_FALSE)
-            GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MAJOR, 4)
-            GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MINOR, 2)
-            GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_PROFILE, GLFW.GLFW_OPENGL_CORE_PROFILE)
-            GLFW.glfwCreateWindow(1, 1, "Interchange map", 0, 0)
+            DesktopGlfw.createMapWindow().also {
+                if (it == 0L) DesktopGlfw.logError("OpenGL 4.2 context creation")
+            }
         } else 0
         if (window == 0L) {
             closed = true

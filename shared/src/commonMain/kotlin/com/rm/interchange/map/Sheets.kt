@@ -1,12 +1,12 @@
 package com.rm.interchange.map
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import com.rm.interchange.res.Res
+import com.rm.interchange.platform.logLine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import com.rm.interchange.sim.VehicleView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,7 +53,7 @@ class LevelSheets(ground: IntArray, static: IntArray, val staticWidth: Int, shad
  * pack vehicle, which has no odd sixteenths), each level's own in [levels] if its sheets are packed level by level
  * (null for a pack's, each level half the last), and its sheet at each level.
  */
-class VehicleSource(val rects: IntArray, private val levels: Array<IntArray>? = null, val sheet: (level: Int) -> ByteArray?) {
+class VehicleSource(val rects: IntArray, private val levels: Array<IntArray>? = null, val sheet: suspend (level: Int) -> ByteArray?) {
     private val halved = arrayOfNulls<IntArray>(Atlas.LEVELS)
 
     /** The rects at [level], sizes and offsets in that level's pixels. */
@@ -61,19 +61,13 @@ class VehicleSource(val rects: IntArray, private val levels: Array<IntArray>? = 
         levels?.get(level) ?: halved[level] ?: IntArray(rects.size) { rects[it] / (1 shl level) }.also { halved[level] = it }
 }
 
-/** The packed sheets for each level, as read from the app, and each base vehicle's, by its place in [Atlas.VEHICLE_KEYS]. */
-class PackedSheets(val ground: List<ByteArray>, val static: List<ByteArray>, val staticSnow: List<ByteArray?>, val shadows: List<ByteArray>, val signals: List<ByteArray>, val vehicles: List<List<ByteArray>>)
-
-/**
- * The sheets, sharpest level first. They're kept packed and a level is only
- * unpacked the first time something asks for it, off the main thread; the
- * GPU map asks for the screen's level first, then every other.
- *
- * Main thread only: [get] hands back null while a level is still unpacking.
- */
-class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope) {
+/** Map sheets, read and unpacked when a zoom level or sprite is first requested. */
+class Sheets(private val scope: CoroutineScope) {
     private val levels = arrayOfNulls<LevelSheets>(Atlas.LEVELS)
     private val unpacking = BooleanArray(Atlas.LEVELS)
+    private val failedLevels = BooleanArray(Atlas.LEVELS)
+
+    fun failed(level: Int) = failedLevels[level]
     /** Each level's decode while it runs. */
     private val decoding = arrayOfNulls<Job>(Atlas.LEVELS)
     /** Level decodes, a level's parts side by side; two threads, as four together took the Fire's heap near its 256 MB. */
@@ -107,7 +101,13 @@ class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope
             unpacking[level] = true
             decoding[level] = scope.launch {
                 partsIn[level].fill(false)
-                levels[level] = withContext(levelDecoder) { coroutineScope { decodeLevel(level, partsIn[level]) } }
+                try {
+                    levels[level] = withContext(levelDecoder) { coroutineScope { decodeLevel(level, partsIn[level]) } }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    failedLevels[level] = true
+                    logLine("Map level $level: ${e.message.orEmpty()}")
+                }
                 decoding[level] = null
                 revision.intValue++
             }
@@ -121,30 +121,31 @@ class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope
      */
     @OptIn(ExperimentalResourceApi::class)
     private suspend fun CoroutineScope.decodeLevel(level: Int, done: BooleanArray): LevelSheets {
-        warmWebp(packed.ground[Atlas.LEVELS - 1])
+        warmWebp()
         val art = buildings
         fun pixels(bytes: ByteArray): Pair<IntArray, Int> {
             val image = bytes.decodeToImageBitmap()
             val out = IntArray(image.width * image.height)
-            image.readPixels(out)
+            image.readMapPixels(out)
             return out to image.width
         }
-        val ground = async { pixels(packed.ground[level]).first.also { done[0] = true } }
+        val ground = async { pixels(readSheet("ground_$level.webp")).first.also { done[0] = true } }
         val static = async {
-            val image = packed.static[level].decodeToImageBitmap()
+            val image = readSheet("static_$level.webp").decodeToImageBitmap()
             val width = image.width
             val own = width * image.height
             // Rows under the base sheet's hold the buildings' cells, which the snow mask doesn't cover.
             val static = IntArray(width * (art?.rowsAt(level, image.height) ?: image.height))
-            image.readPixels(static, 0, 0, width, image.height)
+            image.readMapPixels(static, 0, 0, width, image.height)
             done[1] = true
-            packed.staticSnow[level]?.let { snow ->
+            if (level < 2) {
+                val snow = readSheet("static_snow_$level.bin")
                 strips(own, STRIPS).map { r -> launch { restoreStaticSnow(static, snow, r.first, r.last + 1, own) } }.joinAll()
             }
             art?.paint(level, static, width) { png ->
                 val sheet = png.decodeToImageBitmap()
                 val out = IntArray(sheet.width * sheet.height)
-                sheet.readPixels(out, 0, 0, sheet.width, sheet.height)
+                sheet.readMapPixels(out, 0, 0, sheet.width, sheet.height)
                 out to sheet.width
             }
             done[2] = true
@@ -152,7 +153,7 @@ class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope
         }
         // Grey, so any one channel is how dark. Read a few rows at a time, as the sharpest is some 70 MB as ints.
         val shadows = async {
-            val shade = packed.shadows[level].decodeToImageBitmap()
+            val shade = readSheet("shadows_$level.webp").decodeToImageBitmap()
             val w = shade.width
             val out = ByteArray(w * shade.height)
             strips(shade.height, STRIPS).map { rows ->
@@ -160,7 +161,7 @@ class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope
                     val strip = IntArray(w * SHADE_ROWS)
                     for (y in rows step SHADE_ROWS) {
                         val n = minOf(SHADE_ROWS, rows.last + 1 - y)
-                        shade.readPixels(strip, 0, y, w, n)
+                        shade.readMapPixels(strip, 0, y, w, n)
                         copyShade(strip, w * n, out, y * w)
                     }
                 }
@@ -168,7 +169,7 @@ class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope
             done[3] = true
             out to w
         }
-        val signals = async { packed.signals[level].decodeToImageBitmap().also { done[4] = true } }
+        val signals = async { readSheet("signals_$level.webp").decodeToImageBitmap().also { done[4] = true } }
         val (staticPixels, staticWidth) = static.await()
         val (shadowBytes, shadowWidth) = shadows.await()
         return LevelSheets(ground.await(), staticPixels, staticWidth, shadowBytes, shadowWidth, signals.await())
@@ -177,6 +178,8 @@ class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope
     private val signalsAlone = arrayOfNulls<ImageBitmap>(Atlas.LEVELS)
     private val signalsAsked = BooleanArray(Atlas.LEVELS)
     private val signalsFailed = IntArray(Atlas.LEVELS)
+
+    fun signalsMissing(level: Int) = signalsFailed[level] >= 3
 
     /**
      * [level]'s signals sheet, or null while it unpacks: the level's own if it's in, else unpacked alone, for the GPU
@@ -197,7 +200,7 @@ class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope
             scope.launch {
                 // Asked again next time if it fails, up to 3 times, or the level came in meanwhile.
                 val got = try {
-                    withContext(vehicleDecoder) { warmWebp(packed.ground[Atlas.LEVELS - 1]); packed.signals[level].decodeToImageBitmap() }
+                    withContext(vehicleDecoder) { warmWebp(); readSheet("signals_$level.webp").decodeToImageBitmap() }
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
                     signalsFailed[level]++
@@ -215,6 +218,7 @@ class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope
     private var sources: List<VehicleSource?> = emptyList()
     private val vehicles = HashMap<Int, ImageBitmap>()
     private val vehiclesUnpacking = HashSet<Int>()
+    private val missingVehicles = HashSet<Int>()
     /** When each unpacked sheet was last asked for, in [nanos]. */
     private val vehicleUsed = HashMap<Int, Long>()
     private val clock = TimeSource.Monotonic.markNow()
@@ -231,7 +235,9 @@ class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope
         if (i < 0) return null
         // Levels sharper than the renderer draws aren't held.
         val levels = Array(Atlas.LEVELS) { l -> ((i * Atlas.LEVELS + l) * Atlas.VEHICLE_STRIDE).let { Atlas.VEHICLE_RECTS.copyOfRange(it, it + Atlas.VEHICLE_STRIDE) } }
-        return VehicleSource(levels[0], levels) { level -> packed.vehicles[i][level].takeIf { it.isNotEmpty() } }
+        return VehicleSource(levels[0], levels) { level ->
+            if (level < Zoom.SHARPEST) null else readSheet("vehicle_${name}_$level.webp")
+        }
     }
 
     /** The drawings of the game's pack houses and industry parts, or null; they go on the static sheet's extra rows. */
@@ -251,6 +257,7 @@ class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope
         for (l in 0 until Atlas.LEVELS) {
             levels[l] = null
             unpacking[l] = false
+            failedLevels[l] = false
             decoding[l] = null
         }
         statics.fill(null)
@@ -265,6 +272,7 @@ class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope
         vehicleUsed.clear()
         vehicleBytes = 0
         vehiclesUnpacking.clear()
+        missingVehicles.clear()
         generation++
         asked = false
     }
@@ -300,7 +308,8 @@ class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope
     fun vehicleRects(model: Int): IntArray? = sources.getOrNull(model)?.rects
 
     /** Vehicle drawing [model]'s rects at [level], in that level's pixels, or null if it has none. */
-    fun vehicleRects(model: Int, level: Int): IntArray? = sources.getOrNull(model)?.rectsAt(level)
+    fun vehicleRects(model: Int, level: Int): IntArray? =
+        sources.getOrNull(model)?.rectsAt(level)?.takeUnless { model * Atlas.LEVELS + level in missingVehicles }
 
     /** Whether the unpacked vehicle sheets are under their budget, once those long unused are let go. */
     fun vehicleRoom(): Boolean {
@@ -325,16 +334,28 @@ class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope
     fun vehicle(model: Int, level: Int, ask: Boolean = true): ImageBitmap? {
         val key = model * Atlas.LEVELS + level
         vehicles[key]?.let { vehicleUsed[key] = nanos(); return it }
-        if (!ask) return null
+        if (!ask || key in missingVehicles) return null
         val source = sources.getOrNull(model) ?: return null
         if (vehiclesUnpacking.add(key)) {
             val mine = generation
             scope.launch {
-                val image = withContext(vehicleDecoder) {
-                    warmWebp(packed.ground[Atlas.LEVELS - 1])
-                    source.sheet(level)?.decodeToImageBitmap()
-                } ?: return@launch
+                val image = try {
+                    withContext(vehicleDecoder) {
+                        warmWebp()
+                        source.sheet(level)?.decodeToImageBitmap()
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    logLine("Vehicle sheet $model at level $level: ${e.message.orEmpty()}")
+                    null
+                }
                 if (mine != generation) return@launch
+                if (image == null) {
+                    missingVehicles.add(key)
+                    vehiclesUnpacking.remove(key)
+                    revision.intValue++
+                    return@launch
+                }
                 vehicles[key] = image
                 vehicleUsed[key] = nanos()
                 vehicleBytes += image.width.toLong() * image.height * 4
@@ -373,7 +394,12 @@ class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope
         if (!staticsUnpacking[at]) {
             staticsUnpacking[at] = true
             scope.launch {
-                statics[at] = withContext(levelDecoder) { warmWebp(packed.ground[Atlas.LEVELS - 1]); packed.static[at].decodeToImageBitmap() }
+                try {
+                    statics[at] = withContext(levelDecoder) { warmWebp(); readSheet("static_$at.webp").decodeToImageBitmap() }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    logLine("Building sheet at level $at: ${e.message.orEmpty()}")
+                }
                 revision.intValue++
             }
         }
@@ -385,6 +411,7 @@ class Sheets(private val packed: PackedSheets, private val scope: CoroutineScope
         if (decoding[level] != null) return
         levels[level] = null
         unpacking[level] = false
+        failedLevels[level] = false
     }
 
     /** The level nearest [level] that's unpacked, for drawing scaled until it is. */
@@ -415,16 +442,16 @@ private val webpLock = Mutex()
 private var webpWarmed = false
 
 /**
- * Decodes [lossy], a small lossy webp, once and alone before any other sheet. The Fire's webp decoder (Android 7)
+ * Decodes a small lossy WebP, once and alone before any other sheet. The Fire's webp decoder (Android 7)
  * crashed in its lossy colour conversion when the first lossy decodes ran side by side, as if it sets that up on first use.
  */
 @OptIn(ExperimentalResourceApi::class)
-private suspend fun warmWebp(lossy: ByteArray) {
+private suspend fun warmWebp() {
     if (webpWarmed) return
     webpLock.withLock {
         if (webpWarmed) return
         try {
-            lossy.decodeToImageBitmap()
+            readSheet("ground_${Atlas.LEVELS - 1}.webp").decodeToImageBitmap()
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
         }
@@ -432,16 +459,15 @@ private suspend fun warmWebp(lossy: ByteArray) {
     }
 }
 
-/** The packed sheets, read off the main thread; null until they're read. */
-@Composable
-fun rememberPackedSheets(): State<PackedSheets?> = produceState<PackedSheets?>(null) {
-    value = withContext(Dispatchers.Default) {
-        suspend fun read(name: String) = (0 until Atlas.LEVELS).map { Res.readBytes("files/${name}_$it.webp") }
-        // Vehicle sheets sharper than the renderer draws are left unread.
-        suspend fun readVehicle(name: String) = (0 until Atlas.LEVELS).map { if (it < Zoom.SHARPEST) ByteArray(0) else Res.readBytes("files/${name}_$it.webp") }
-        val snow = (0 until Atlas.LEVELS).map { level ->
-            if (level < 2) Res.readBytes("files/static_snow_$level.bin") else null
+@OptIn(ExperimentalResourceApi::class)
+private suspend fun readSheet(name: String): ByteArray {
+    repeat(2) {
+        try {
+            return Res.readBytes("files/$name")
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            delay(250)
         }
-        PackedSheets(read("ground"), read("static"), snow, read("shadows"), read("signals"), Atlas.VEHICLE_KEYS.map { readVehicle("vehicle_$it") })
     }
+    return Res.readBytes("files/$name")
 }

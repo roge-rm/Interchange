@@ -49,7 +49,6 @@ import com.rm.interchange.map.NO_VEHICLE
 import com.rm.interchange.net.Message
 import com.rm.interchange.map.BuildingArt
 import com.rm.interchange.map.Sheets
-import com.rm.interchange.map.rememberPackedSheets
 import androidx.compose.runtime.rememberCoroutineScope
 import com.rm.interchange.map.MapView
 import com.rm.interchange.map.zoomAt
@@ -271,8 +270,7 @@ private fun WorldView.canCopy(company: Int, kind: Int, id: Int): Boolean = when 
 @Composable
 private fun Root(settings: Settings) {
     val scope = rememberCoroutineScope()
-    val packed by rememberPackedSheets()
-    val sheets = remember(packed) { packed?.let { Sheets(it, scope) } }
+    val sheets = remember(scope) { Sheets(scope) }
     var screen by remember { mutableStateOf(Screen.Title) }
     var window by remember { mutableStateOf<Win?>(null) }
     var town by remember { mutableIntStateOf(-1) }
@@ -615,7 +613,7 @@ private fun Root(settings: Settings) {
     fun load(entry: SavedGames.Entry) {
         scope.launch {
             // The level the game opens at decodes alongside the save's read.
-            sheets?.get(Zoom.levelFor(View.START_HALF_WIDTH))
+            sheets.get(Zoom.levelFor(View.START_HALF_WIDTH))
             val world = withContext(Dispatchers.Default) {
                 try {
                     val bytes = SavedGames.read(entry.name) ?: throw BadData("missing")
@@ -788,7 +786,7 @@ private fun Root(settings: Settings) {
             Screen.Playing -> {
                 val r = runner
                 val s = sheets
-                if (r == null || s == null) {
+                if (r == null) {
                     Box(Modifier.fillMaxSize().background(LocalColors.current.page))
                 } else {
                     Playing(r, s, settings, kept, pick, copyPick, onMenu = { saved = false; window = Win.Menu }, onOverlays = { window = Win.Overlays }, onFinances = { window = Win.Finances }, onTown = { town = it; window = Win.Town }, goTo = goTo, showVehicle = showVehicle,

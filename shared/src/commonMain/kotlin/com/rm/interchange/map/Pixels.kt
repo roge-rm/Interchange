@@ -10,3 +10,8 @@ internal expect fun heapBytes(): Long
 
 /** Whether [a] and [b] are the same size with the same pixels. */
 internal expect fun sameImage(a: ImageBitmap, b: ImageBitmap): Boolean
+
+/** Reads a rectangle of straight-alpha ARGB pixels, packed by row in [pixels]. */
+internal expect fun ImageBitmap.readMapPixels(
+    pixels: IntArray, x: Int = 0, y: Int = 0, width: Int = this.width, height: Int = this.height,
+)

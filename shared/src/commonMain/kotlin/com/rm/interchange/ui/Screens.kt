@@ -290,7 +290,6 @@ fun NewGameScreen(packs: List<Pack>, onStart: (NewGame, List<Pack>) -> Unit, onB
             if (rivals > 0) StepSlider(stringResource(Res.string.rival_level), (0..2).toList(), rivalLevel, { levels.getOrElse(it) { "" } }) { rivalLevel = it }
         })
         val growthNames = stringArrayResource(Res.array.town_growth_levels)
-        val goalNames = stringArrayResource(Res.array.goal_sets)
         SideBySide(wide, {
             StepSlider(stringResource(Res.string.day_length), NewGame.DAY_LENGTHS.toList(), dayLength, { stringResource(Res.string.day_length_value, it) }) { dayLength = it }
         }, {
@@ -299,19 +298,23 @@ fun NewGameScreen(packs: List<Pack>, onStart: (NewGame, List<Pack>) -> Unit, onB
                 FillChips(com.rm.interchange.sim.TownGrowth.entries, townGrowth, { g -> growthNames.getOrElse(g.ordinal) { g.name } }) { townGrowth = it }
             }
         })
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(Res.string.goals), color = c.text, style = KitType.Label)
-            val sets = com.rm.interchange.sim.GoalSet.entries
-            // Narrow, none and mixed above the three of one kind.
-            val rows = if (wide) listOf(sets) else listOf(listOf(sets.first(), sets.last()), sets.subList(1, sets.size - 1))
-            for (row in rows) FillChips(row, goals, { g -> goalNames.getOrElse(g.ordinal) { g.name } }) { goals = it }
-        }
+    }
+    val rules: @Composable (Boolean, Boolean) -> Unit = { wide, panel ->
+        val goalNames = stringArrayResource(Res.array.goal_sets)
         val breakdownNames = stringArrayResource(Res.array.breakdown_levels)
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(Res.string.breakdowns_setting), color = c.text, style = KitType.Label)
-            FillChips((0..2).toList(), breakdowns, { breakdownNames.getOrElse(it) { "$it" } }) { breakdowns = it }
-        }
-        // The ten switches, four to a row where wide, else two and two.
+        SideBySide(panel, {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(Res.string.goals), color = c.text, style = KitType.Label)
+                val sets = com.rm.interchange.sim.GoalSet.entries
+                val rows = if (wide) listOf(sets) else listOf(listOf(sets.first(), sets.last()), sets.subList(1, sets.size - 1))
+                for (row in rows) FillChips(row, goals, { g -> goalNames.getOrElse(g.ordinal) { g.name } }) { goals = it }
+            }
+        }, {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(Res.string.breakdowns_setting), color = c.text, style = KitType.Label)
+                FillChips((0..2).toList(), breakdowns, { breakdownNames.getOrElse(it) { "$it" } }) { breakdowns = it }
+            }
+        })
         val toggles = listOf<@Composable (Modifier) -> Unit>(
             { m -> TogglePill(stringResource(Res.string.inflation), inflation, m) { inflation = it } },
             { m -> TogglePill(stringResource(Res.string.weather), weather, m) { weather = it } },
@@ -324,7 +327,7 @@ fun NewGameScreen(packs: List<Pack>, onStart: (NewGame, List<Pack>) -> Unit, onB
             { m -> TogglePill(stringResource(Res.string.energy), energy, m) { energy = it } },
             { m -> TogglePill(stringResource(Res.string.future), future, m) { future = it } },
         )
-        for (row in toggles.chunked(if (wide) 4 else 2)) {
+        for (row in toggles.chunked(if (panel) 5 else if (wide) 4 else 2)) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (t in row) t(Modifier.weight(1f).fillMaxHeight())
             }
@@ -340,15 +343,16 @@ fun NewGameScreen(packs: List<Pack>, onStart: (NewGame, List<Pack>) -> Unit, onB
             if (clash != null) Text(stringResource(Res.string.packs_clash, clash), color = c.bad, style = KitType.ListLine)
         }
     }
-    val footer: @Composable () -> Unit = {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) { BigButton(stringResource(Res.string.back), glyph = Glyph.Back, onClick = onBack) }
+    val footer: @Composable (Dp?) -> Unit = { previewWidth ->
+        val gap = if (previewWidth == null) 8.dp else WIDE_PANEL_GAP
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            Box(if (previewWidth == null) Modifier.weight(1f) else Modifier.width(previewWidth)) { BigButton(stringResource(Res.string.back), glyph = Glyph.Back, onClick = onBack) }
             Box(Modifier.weight(2f)) {
                 BigButton(stringResource(if (editor) Res.string.start_editing else Res.string.start_game), primary = true, enabled = clash == null, glyph = Glyph.Play) { onStart(settings, chosen) }
             }
         }
     }
-    NewGameLayout(map, title, identity, shape, play, footer)
+    NewGameLayout(map, title, identity, shape, play, rules, footer)
 }
 
 /** How wide the choices have to be for two to a row, and the widest they get above the map. */
@@ -361,6 +365,7 @@ private val BAND_MOST = 760.dp
 
 /** The widest the map and the choices together get on a wide screen. */
 private val SPREAD_MOST = 1400.dp
+private val WIDE_PANEL_GAP = 24.dp
 
 /** The least gap between rows of choices when they're spread over the height. */
 private val SPREAD_GAP = 8.dp
@@ -387,7 +392,8 @@ private class SpreadEvenly(private val gap: Dp) : Arrangement.Vertical {
 private val TITLE_AND_SEED = 132.dp
 
 /**
- * The new game screen, laid out for its shape. Wider than it's tall: the
+ * The new game screen, laid out for its shape. Very wide screens put the preview beside a settings panel.
+ * Wider than it's tall: the
  * title, a square picture and the seed on the left, and the choices beside
  * it, spread over the height. About square:
  * a band across the top with the picture and, beside it, the title and
@@ -402,7 +408,8 @@ private fun NewGameLayout(
     identity: @Composable () -> Unit,
     land: @Composable (Boolean) -> Unit,
     play: @Composable (Boolean) -> Unit,
-    footer: @Composable () -> Unit,
+    rules: @Composable (Boolean, Boolean) -> Unit,
+    footer: @Composable (Dp?) -> Unit,
 ) {
     val c = LocalColors.current
     @Composable
@@ -416,6 +423,7 @@ private fun NewGameLayout(
                 if (withIdentity) identity()
                 land(wide)
                 play(wide)
+                rules(wide, false)
             }
         }
     }
@@ -424,6 +432,30 @@ private fun NewGameLayout(
         val h = maxHeight
         val ratio = w / h
         when {
+            w >= 1160.dp && ratio > 1.2f -> Column(
+                Modifier.widthIn(max = SPREAD_MOST).fillMaxWidth().align(Alignment.Center),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                val previewWidth = minOf(w, SPREAD_MOST) * 0.31f
+                title()
+                Row(
+                    Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(WIDE_PANEL_GAP),
+                ) {
+                    Column(Modifier.width(previewWidth), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        map(Modifier.fillMaxWidth().aspectRatio(1f))
+                        identity()
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { land(true) }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { play(true) }
+                        }
+                        rules(true, true)
+                    }
+                }
+                footer(previewWidth)
+            }
             ratio > 1.2f -> Row(
                 Modifier.fillMaxHeight().widthIn(max = SPREAD_MOST).fillMaxWidth().align(Alignment.Center),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -439,7 +471,7 @@ private fun NewGameLayout(
                 }
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     choices(withIdentity = false, spread = true)
-                    footer()
+                    footer(null)
                 }
             }
             ratio >= 0.85f -> Column(
@@ -455,7 +487,7 @@ private fun NewGameLayout(
                     }
                 }
                 choices(withIdentity = false)
-                footer()
+                footer(null)
             }
             else -> Column(
                 Modifier.fillMaxHeight().widthIn(max = CHOICES_MOST).fillMaxWidth().align(Alignment.TopCenter),
@@ -464,7 +496,7 @@ private fun NewGameLayout(
                 title()
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { map(Modifier.size(minOf(w, CHOICES_MOST, h * 0.32f))) }
                 choices(withIdentity = true)
-                footer()
+                footer(null)
             }
         }
     }

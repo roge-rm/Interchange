@@ -264,6 +264,7 @@ internal class LiveBatch(data: FloatArray) {
  * the first time each shows, so a zoom never waits.
  */
 internal class LiveBuilder(private val atlas: LiveAtlas, private val source: LiveSource) : Pen {
+    var loadLevelsOnDemand = false
     private var data = FloatArray(LIVE_FLOATS * 256)
     private var n = 0
     private var coverData = FloatArray(LIVE_FLOATS * 64)
@@ -528,13 +529,14 @@ internal class LiveBuilder(private val atlas: LiveAtlas, private val source: Liv
     fun cut(vx: Float, vy: Float) =
         if (inGarage(vx, vy)) liveDepth(floor(vx) + floor(vy) - 0.5f, span) else cutDepth(vx, vy, span)
 
-    /** Makes sure [src]'s sheets are placed at every level the map draws at, once a frame; notes any not on the GPU yet. */
+    /** Asks for [src]'s sheets once a frame and notes any still waiting for upload. */
     private fun need(src: Int) {
         val i = src + 1
         if (i >= seen.size) seen = seen.copyOf(maxOf(i + 1, seen.size * 2))
         if (seen[i] == frame) return
         seen[i] = frame
         for (l in Zoom.SHARPEST until Atlas.LEVELS) {
+            if (loadLevelsOnDemand && l != level) continue
             val p = atlas.get(src, l)
             if (p != null) {
                 if (!p.onGpu) missing = true

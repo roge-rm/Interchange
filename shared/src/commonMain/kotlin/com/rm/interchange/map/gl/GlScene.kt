@@ -232,7 +232,8 @@ internal class GlScene(private val world: World, parent: CoroutineScope) {
             if (source == SIGNALS) levels[level]?.signals ?: sheetsSeen?.signals(level) else sheetsSeen?.vehicle(source, level, ask)
 
         override fun rects(source: Int, level: Int): IntArray? =
-            if (source == SIGNALS) signalRects[level] else sheetsSeen?.vehicleRects(source, level)
+            if (source == SIGNALS) signalRects[level].takeUnless { sheetsSeen?.signalsMissing(level) == true }
+            else sheetsSeen?.vehicleRects(source, level)
 
         override fun room() = sheetsSeen?.vehicleRoom() ?: false
     })
@@ -276,6 +277,11 @@ internal class GlScene(private val world: World, parent: CoroutineScope) {
     private var columns = IntArray(0)
     private var sharp = false
     var onSharp: () -> Unit = {}
+    var loadLevelsOnDemand = false
+        set(value) {
+            field = value
+            live.loadLevelsOnDemand = value
+        }
 
     /**
      * Shows [view] on a screen [width] by [height], from the Compose map's draw, which then puts what moves into
@@ -285,7 +291,7 @@ internal class GlScene(private val world: World, parent: CoroutineScope) {
         sheetsSeen = sheets
         val gesture = view.movedOnlyByFinger(lastX, lastY, lastHalfWidth)
         view.gestured = false
-        holdZoom(view, width, height)
+        val requestedLevel = holdZoom(view, width, height)
         view.gestured = false
         holdView(view, width, height, gesture)
         lastX = view.focusX
@@ -293,7 +299,7 @@ internal class GlScene(private val world: World, parent: CoroutineScope) {
         lastHalfWidth = view.halfWidth
         lastWidth = width
         lastHeight = height
-        takeLevels(sheets, Zoom.levelFor(view.halfWidth))
+        takeLevels(sheets, requestedLevel)
         season()
         copyWeather()
         copyWear()
@@ -379,7 +385,7 @@ internal class GlScene(private val world: World, parent: CoroutineScope) {
         }
         // Sheets go up in the GL thread's frames, which a still view doesn't otherwise ask for.
         if (atlas.uploads.isNotEmpty() || labelAtlas.hasUploads) requestRender()
-        if (failed) {
+        if (failed || sheetsSeen?.failed(nextLevel) == true) {
             step = LoadStep.FAILED
             return false
         }
@@ -491,6 +497,7 @@ internal class GlScene(private val world: World, parent: CoroutineScope) {
         labelAtlas.lose()
         toolOverlay.lose()
         scope.launch {
+            failed = false
             dropped.fill(false)
             atlas.reset(context)
             unpackReleased()
@@ -532,21 +539,37 @@ internal class GlScene(private val world: World, parent: CoroutineScope) {
     /** Whether the GPU couldn't take the sheets; their pixels are kept from then on. */
     private var failed = false
 
-    /**
-     * Once the map shows, holds the zoom to the levels on the GPU, at the edge of the nearest, so a zoom never shows
-     * another level standing in or nothing; the rest go up a moment after the screen's own.
-     */
-    private fun holdZoom(view: View, width: Int, height: Int) {
-        val g = onGpu ?: return
-        if (!sharp) return
-        val want = Zoom.levelFor(view.halfWidth)
-        if (g[want] != null) return
-        val near = (Zoom.SHARPEST until Atlas.LEVELS).filter { g[it] != null }.minByOrNull { abs(it - want) } ?: return
-        // Zooming in, the nearest is coarser: its sharpest zoom. Zooming out: just past the next one's.
+    private data class PendingZoom(val target: Float, val held: Float, val x: Float, val y: Float, val turn: Int)
+    private var pendingZoom: PendingZoom? = null
+
+    /** Holds the view at a level on the GPU while the requested level loads. */
+    private fun holdZoom(view: View, width: Int, height: Int): Int {
+        val current = Zoom.levelFor(view.halfWidth)
+        val g = onGpu ?: return current
+        if (!sharp) return current
+        val pending = pendingZoom?.takeIf { it.held == view.halfWidth && it.turn == view.turn }
+        val target = pending?.target ?: view.halfWidth
+        val want = Zoom.levelFor(target)
+        val x = pending?.x ?: view.zoomedX
+        val y = pending?.y ?: view.zoomedY
+        fun zoomTo(halfWidth: Float) {
+            if (!x.isNaN()) view.zoomAt(halfWidth / view.halfWidth, x, y, width.toFloat(), height.toFloat())
+            view.halfWidth = halfWidth
+        }
+        if (g[want] != null) {
+            pendingZoom = null
+            if (pending != null) zoomTo(target)
+            return Zoom.levelFor(view.halfWidth)
+        }
+        val near = (Zoom.SHARPEST until Atlas.LEVELS).filter { g[it] != null }.minByOrNull { abs(it - want) } ?: return want
         val held = if (near > want) Zoom.LEVELS[near] else Zoom.LEVELS[near + 1] * 1.001f
-        // About the pinch's centre, so the point under the fingers stays put.
-        if (!view.zoomedX.isNaN()) view.zoomAt(held / view.halfWidth, view.zoomedX, view.zoomedY, width.toFloat(), height.toFloat())
-        view.halfWidth = held
+        if (view.halfWidth != held) zoomTo(held)
+        if (dropped[want]) {
+            pendingZoom = null
+            return near
+        }
+        if (loadLevelsOnDemand) pendingZoom = PendingZoom(target, held, x, y, view.turn)
+        return want
     }
 
     /** Where [show] last left the view, to tell a finger's move from a jump. */
@@ -590,8 +613,7 @@ internal class GlScene(private val world: World, parent: CoroutineScope) {
     }
 
     /**
-     * Asks [sheets] for every level the GPU map can draw at and takes those unpacked; the screen's level [first] alone
-     * till the map shows, so it has the decoders to itself. Sheets let go of for another scene come back unpacked again.
+     * Asks [sheets] for the requested level [first]. On devices that preload other levels, asks for those once the map shows. Sheets let go of for another scene come back unpacked again.
      */
     private fun takeLevels(sheets: Sheets, first: Int) {
         // A sheet let go of before it went up is unpacked again; one on the GPU keeps its slot.
@@ -600,7 +622,8 @@ internal class GlScene(private val world: World, parent: CoroutineScope) {
             levels = levels.copyOf().also { it[l] = null }
             sheets.forget(l)
         }
-        val next = takeLevels(levels, first, sharp, sheets::get, sheets::forget, dropped) ?: return
+        if (sharp && first != nextLevel && sheets.failed(first)) dropped[first] = true
+        val next = takeLevels(levels, first, sharp && !loadLevelsOnDemand, sheets::get, sheets::forget, dropped) ?: return
         levels = next
         requestRender()
     }
