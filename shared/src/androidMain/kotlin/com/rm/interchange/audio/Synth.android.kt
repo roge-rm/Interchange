@@ -2,6 +2,7 @@ package com.rm.interchange.audio
 
 /** The synth over JNI, from the app's native library (app/src/main/cpp). */
 internal actual object Synth {
+    actual fun selectOutput(id: String) = Unit
     actual fun load(): Boolean {
         System.loadLibrary("interchange_audio")
         return true

@@ -16,16 +16,20 @@ import kotlin.concurrent.Volatile
  * with no synth the game stays silent.
  */
 object AudioEngine {
-    private val available: Boolean = runCatching { Synth.load() }.getOrDefault(false)
+    private val available: Boolean = runCatching { Synth.load() }
+        .onFailure { logLine("Interchange audio: ${it.message}") }.getOrDefault(false)
 
     @Volatile
     var running = false
         private set
 
     /** Opens the output and starts the synth with room for [voiceBudget] voices at once. */
-    fun start(voiceBudget: Int) {
+    fun start(voiceBudget: Int, output: String = "") {
         if (!available || running) return
-        val started = runCatching { Synth.nativeStart(voiceBudget) }.getOrDefault(false)
+        val started = runCatching {
+            Synth.selectOutput(output)
+            Synth.nativeStart(voiceBudget)
+        }.onFailure { logLine("Interchange audio output: ${it.message}") }.getOrDefault(false)
         lastGains = null
         requestedTrack = -1
         installedTracks.fill(false)
@@ -134,6 +138,7 @@ object AudioEngine {
 internal expect object Synth {
     fun load(): Boolean
     fun nativeActiveVoices(): Int
+    fun selectOutput(id: String)
     fun nativeStart(voiceBudget: Int): Boolean
     fun nativeStop()
     fun nativePause(paused: Boolean)

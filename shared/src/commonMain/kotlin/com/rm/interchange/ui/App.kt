@@ -213,7 +213,7 @@ fun App() {
     val settings = remember { Settings.load() }
     // Opening the stream waits on the device, so it stays off the UI thread. Bus gains follow the volume sliders.
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.Default) { AudioEngine.start(32) }
+        withContext(Dispatchers.Default) { AudioEngine.start(32, settings.audioOutput) }
         snapshotFlow { listOf(settings.sound, settings.world, settings.tools, settings.music) }.collect { (sound, world, tools, music) ->
             val gains = soundBusGains(sound, world, tools, music)
             withContext(Dispatchers.Default) { AudioEngine.busGains(gains) }

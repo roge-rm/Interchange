@@ -32,6 +32,7 @@ class Settings {
     var tools by mutableIntStateOf(100)
     /** The music, 0 to 100; a missing line is 35. */
     var music by mutableIntStateOf(35)
+    var audioOutput by mutableStateOf("")
     /** The name other players see, and the address last joined. */
     var playerName by mutableStateOf("")
     var lastAddress by mutableStateOf("")
@@ -54,7 +55,7 @@ class Settings {
 
     fun save() {
         files.write(FILE, ("language=$language\ncolours=${if (safeColours) "safe" else "standard"}\nautosave=$autosave\ngrid=$grid\nheights=$heights\nsnow=$snow\ncondition=$condition\nreserved=$reserved\npriority=$priority\nrisk=$risk\n" +
-            "sound=$sound\nworld=$world\ntools=$tools\nmusic=$music\n" +
+            "sound=$sound\nworld=$world\ntools=$tools\nmusic=$music\naudioOutput=${audioOutput.replace('\n', ' ').replace('\r', ' ')}\n" +
             "player=${playerName.replace('\n', ' ')}\naddress=${lastAddress.replace('\n', ' ')}\nclient=$client\n" +
             "checklist=$checklist\nchecklistGame=$checklistGame\nchecklistTicks=$checklistTicks\n" +
             "chapters=${chaptersWon.sorted().joinToString(",")}\n" +
@@ -87,6 +88,7 @@ class Settings {
                     "sound" -> v.toIntOrNull()?.let { s.sound = it.coerceIn(0, 100) }
                     "world" -> v.toIntOrNull()?.let { s.world = it.coerceIn(0, 100) }
                     "tools" -> v.toIntOrNull()?.let { s.tools = it.coerceIn(0, 100) }
+                    "audioOutput" -> s.audioOutput = v
                     "music" -> v.toIntOrNull()?.let { s.music = it.coerceIn(0, 100) }
                     "player" -> s.playerName = v
                     "address" -> s.lastAddress = v

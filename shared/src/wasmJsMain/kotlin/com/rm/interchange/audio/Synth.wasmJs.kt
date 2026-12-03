@@ -10,6 +10,7 @@ import kotlin.js.ExperimentalWasmJsInterop
  * each call sent over as a message. Silent if there's no synth.wasm or no Web Audio.
  */
 internal actual object Synth {
+    actual fun selectOutput(id: String) = Unit
     private var voices = 0
 
     actual fun load(): Boolean = hasWebAudio()

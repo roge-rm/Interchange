@@ -4,7 +4,7 @@ Architecture: @ARCH@
 Maintainer: Dan Hunke <14335001+roge-rm@users.noreply.github.com>
 Installed-Size: @SIZE@
 Depends: openjdk-21-jre | java21-runtime, libc6 (>= 2.34), libstdc++6, libgcc-s1, libgl1
-Recommends: libpulse0, libasound2t64
+Recommends: libpulse0, libasound2t64, pulseaudio-utils
 Section: games
 Priority: optional
 Homepage: https://github.com/roge-rm/Interchange

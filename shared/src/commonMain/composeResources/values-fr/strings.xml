@@ -172,6 +172,10 @@
     <string name="sound">Son</string>
     <string name="sound_everything">Tout</string>
     <string name="sound_world">Le monde</string>
+    <string name="audio_output">Sortie audio</string>
+    <string name="audio_output_default">Sortie par défaut du système</string>
+    <string name="audio_output_unavailable">Sortie indisponible</string>
+    <string name="audio_output_restart">Redémarrez Interchange pour changer la sortie audio.</string>
     <string name="sound_tools">Outils et nouvelles</string>
     <string name="sound_music">Musique</string>
     <string name="keys">Touches</string>

@@ -583,6 +583,7 @@ private fun SettingsPage(section: SettingsSection, settings: Settings) {
             TogglePill(stringResource(Res.string.first_route_setting), settings.checklist, Modifier.fillMaxWidth()) { settings.checklist = it; settings.save() }
         }
         SettingsSection.Sound -> {
+            DesktopAudioSettings(settings)
             VolumeSlider(stringResource(Res.string.sound_everything), settings.sound, set = { settings.sound = it }, settled = { settings.save() })
             VolumeSlider(stringResource(Res.string.sound_world), settings.world, set = { settings.world = it }, settled = { settings.save() })
             VolumeSlider(stringResource(Res.string.sound_tools), settings.tools, set = { settings.tools = it }, settled = { settings.save() })

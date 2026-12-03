@@ -189,6 +189,10 @@
     <string name="sound">Sound</string>
     <string name="sound_everything">Everything</string>
     <string name="sound_world">The world</string>
+    <string name="audio_output">Audio output</string>
+    <string name="audio_output_default">System default</string>
+    <string name="audio_output_unavailable">Unavailable output</string>
+    <string name="audio_output_restart">Restart Interchange to change the audio output.</string>
     <string name="sound_tools">Tools and news</string>
     <string name="sound_music">Music</string>
     <string name="keys">Keys</string>
