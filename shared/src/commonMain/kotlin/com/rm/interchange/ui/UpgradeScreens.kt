@@ -69,37 +69,44 @@ fun UpgradesWindow(runner: GameThread, onClose: () -> Unit) {
     val co = v.company ?: return
     val me = LocalCompany.current
     var kind by remember { mutableIntStateOf(ShowVehicle.TRAIN) }
-    Window(stringResource(Res.string.upgrades), onClose, Glyph.Renew) {
-        fun renew(on: Boolean = co.autorenew, months: Int = co.renewMonths, floor: Long = co.renewFloor) =
-            runner.request(Command.SetAutorenew(me, on, months, floor))
-        Head(stringResource(Res.string.automation), Glyph.Gear)
-        TogglePill(stringResource(Res.string.autorenew_on), co.autorenew, Modifier.fillMaxWidth()) { renew(on = it) }
-        TogglePill(stringResource(Res.string.upgrade_on), co.upgrade, Modifier.fillMaxWidth()) { runner.request(Command.SetUpgrade(me, it)) }
-        if (co.autorenew) {
-            val months = Autorenew.MONTHS.toList()
-            StepSlider(stringResource(Res.string.renew_when), months, co.renewMonths.let { m -> months.minBy { kotlin.math.abs(it - m) } }, { m ->
-                when {
-                    m < 0 -> stringResource(Res.string.renew_before, -m)
-                    m > 0 -> stringResource(Res.string.renew_after, m)
-                    else -> stringResource(Res.string.renew_at_end)
-                }
-            }) { renew(months = it) }
-        }
-        if (co.autorenew || co.upgrade) {
-            val floors = Autorenew.FLOORS.toList()
-            StepSlider(stringResource(Res.string.renew_floor), floors, floors.lastOrNull { it <= co.renewFloor } ?: 0L, { money(it) }) { renew(floor = it) }
-        }
-        InfoRow(stringResource(Res.string.breakdowns_setting), stringArrayResource(Res.array.breakdown_levels).getOrElse(v.breakdowns) { "" })
-        Head(stringResource(Res.string.upgrade_rules), Glyph.Replace)
-        FillChips(listOf(ShowVehicle.TRAIN, ShowVehicle.ROAD, ShowVehicle.SHIP, ShowVehicle.AIRCRAFT), kind, { k ->
-            stringResource(when (k) {
-                ShowVehicle.TRAIN -> Res.string.group_rail
-                ShowVehicle.ROAD -> Res.string.group_road
-                ShowVehicle.SHIP -> Res.string.group_water
-                else -> Res.string.group_air
-            })
-        }) { kind = it }
-        UpgradeRules(runner, v, kind, null)
+    Window(
+        stringResource(Res.string.upgrades), onClose, Glyph.Renew, maxWidth = 900.dp, scrollable = false,
+        header = {
+            FillChips(listOf(ShowVehicle.TRAIN, ShowVehicle.ROAD, ShowVehicle.SHIP, ShowVehicle.AIRCRAFT), kind, { k ->
+                stringResource(when (k) {
+                    ShowVehicle.TRAIN -> Res.string.group_rail
+                    ShowVehicle.ROAD -> Res.string.group_road
+                    ShowVehicle.SHIP -> Res.string.group_water
+                    else -> Res.string.group_air
+                })
+            }) { kind = it }
+        },
+    ) {
+        WindowPanes(first = {
+            fun renew(on: Boolean = co.autorenew, months: Int = co.renewMonths, floor: Long = co.renewFloor) =
+                runner.request(Command.SetAutorenew(me, on, months, floor))
+            Head(stringResource(Res.string.automation), Glyph.Gear)
+            TogglePill(stringResource(Res.string.autorenew_on), co.autorenew, Modifier.fillMaxWidth()) { renew(on = it) }
+            TogglePill(stringResource(Res.string.upgrade_on), co.upgrade, Modifier.fillMaxWidth()) { runner.request(Command.SetUpgrade(me, it)) }
+            if (co.autorenew) {
+                val months = Autorenew.MONTHS.toList()
+                StepSlider(stringResource(Res.string.renew_when), months, co.renewMonths.let { m -> months.minBy { kotlin.math.abs(it - m) } }, { m ->
+                    when {
+                        m < 0 -> stringResource(Res.string.renew_before, -m)
+                        m > 0 -> stringResource(Res.string.renew_after, m)
+                        else -> stringResource(Res.string.renew_at_end)
+                    }
+                }) { renew(months = it) }
+            }
+            if (co.autorenew || co.upgrade) {
+                val floors = Autorenew.FLOORS.toList()
+                StepSlider(stringResource(Res.string.renew_floor), floors, floors.lastOrNull { it <= co.renewFloor } ?: 0L, { money(it) }) { renew(floor = it) }
+            }
+            InfoRow(stringResource(Res.string.breakdowns_setting), stringArrayResource(Res.array.breakdown_levels).getOrElse(v.breakdowns) { "" })
+        }, second = {
+            Head(stringResource(Res.string.upgrade_rules), Glyph.Replace)
+            UpgradeRules(runner, v, kind, null)
+        }, firstShare = 0.42f)
     }
 }
 

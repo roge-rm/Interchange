@@ -121,7 +121,17 @@ fun InsigniaWindow(own: Company, send: (Command) -> Unit, onClose: () -> Unit) {
         keep(was)
     }
 
-    Window(stringResource(Res.string.insignia), onClose, Glyph.Home) {
+    Window(
+        stringResource(Res.string.insignia), onClose, Glyph.Home,
+        footer = {
+            WindowActions {
+                ActionButton(stringResource(Res.string.insignia_set), enabled = !Insignia.pack(pixels).contentEquals(own.insignia), strong = true) {
+                    send(Command.SetInsignia(own.id, Insignia.pack(pixels)))
+                    onClose()
+                }
+            }
+        },
+    ) {
         // The presets, a tap loads one to touch up.
         for (row in Insignia.presets.chunked(PRESETS_ACROSS)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -171,10 +181,6 @@ fun InsigniaWindow(own: Company, send: (Command) -> Unit, onClose: () -> Unit) {
             // As it shows in the lists.
             Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(c.page), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.size(32.dp).clearAndSetSemantics { }) { drawInsignia(pixels, palette) }
-            }
-            ActionButton(stringResource(Res.string.insignia_set), enabled = !Insignia.pack(pixels).contentEquals(own.insignia), strong = true) {
-                send(Command.SetInsignia(own.id, Insignia.pack(pixels)))
-                onClose()
             }
         }
     }

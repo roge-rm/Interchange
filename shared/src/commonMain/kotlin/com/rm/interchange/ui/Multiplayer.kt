@@ -3,8 +3,14 @@
 package com.rm.interchange.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -320,9 +326,30 @@ fun MultiplayerWindow(settings: Settings, onJoined: (Remote, World) -> Unit, onC
         if (co != null && game != null && busy == null) { rejoining = null; join(game, co) }
     }
 
-    Window(stringResource(Res.string.multiplayer), onClose, Glyph.People) {
+    val game = looked
+    Window(
+        stringResource(Res.string.multiplayer), onClose, Glyph.People,
+        footer = {
+            WindowActions {
+                if (game != null) {
+                    WindowAction(stringResource(Res.string.back), enabled = busy == null) {
+                        looked = null
+                        error = null
+                    }
+                    cancel?.let { stop -> WindowAction(stringResource(Res.string.cancel)) { stop.store(true) } }
+                    if (asked || askedCompany) {
+                        WindowAction(stringResource(Res.string.join), enabled = busy == null, strong = true) { join(game, choice) }
+                    }
+                } else {
+                    WindowAction(stringResource(Res.string.join), enabled = busy == null && settings.lastAddress.isNotBlank(), strong = true) {
+                        val (a, p) = parseAddress(settings.lastAddress)
+                        look(a, p, where(a, p))
+                    }
+                }
+            }
+        },
+    ) {
         Field(settings.playerName, stringResource(Res.string.your_name), { settings.playerName = it.take(Host.NAME_MOST) })
-        val game = looked
         if (game != null) {
             val passwordLabel = stringResource(Res.string.password)
             Head(game.name)
@@ -339,12 +366,6 @@ fun MultiplayerWindow(settings: Settings, onJoined: (Remote, World) -> Unit, onC
             if (askedCompany) Field(companyPassword, stringResource(Res.string.company_password), { companyPassword = it.take(Host.PASSWORD_MOST) }, secret = true)
             if (error != null) Text(error ?: "", color = c.bad, style = KitType.Body)
             busy?.let { Text(it, color = c.textDim, style = KitType.Body) }
-            cancel?.let { stop -> BigButton(stringResource(Res.string.cancel), glyph = Glyph.Remove) { stop.store(true) } }
-            if (asked || askedCompany) BigButton(stringResource(Res.string.join), primary = true, enabled = busy == null, glyph = Glyph.Play) { join(game, choice) }
-            BigButton(stringResource(Res.string.back), enabled = busy == null, glyph = Glyph.Back) {
-                looked = null
-                error = null
-            }
         } else {
             if (error != null) Text(error ?: "", color = c.bad, style = KitType.Body)
             busy?.let { Text(it, color = c.textDim, style = KitType.Body) }
@@ -372,10 +393,6 @@ fun MultiplayerWindow(settings: Settings, onJoined: (Remote, World) -> Unit, onC
 
             Head(stringResource(Res.string.join_by_address))
             Field(settings.lastAddress, stringResource(if (LanDiscovery.available) Res.string.address else Res.string.websocket_url), { settings.lastAddress = it.trim() }, keyboard = KeyboardType.Uri)
-            BigButton(stringResource(Res.string.join), enabled = busy == null && settings.lastAddress.isNotBlank(), glyph = Glyph.Play) {
-                val (a, p) = parseAddress(settings.lastAddress)
-                look(a, p, where(a, p))
-            }
         }
     }
 }
@@ -440,7 +457,22 @@ fun PlayersWindow(
     val c = LocalColors.current
     val remote = runner.remote
     val world = runner.game?.world
-    Window(stringResource(Res.string.multiplayer), onClose, Glyph.People) {
+    var password by remember(remote, host) { mutableStateOf("") }
+    val actions: (@Composable () -> Unit)? = if (remote == null && host == null && !LanDiscovery.available) null else {
+        {
+            WindowActions {
+                when {
+                    remote != null -> WindowAction(stringResource(Res.string.leave), onClick = onLeave)
+                    host != null -> WindowAction(stringResource(Res.string.close_to_players), onClick = onShut)
+                    else -> WindowAction(stringResource(Res.string.open_to_players), enabled = !opening, strong = true) {
+                        settings.save()
+                        onOpen(password)
+                    }
+                }
+            }
+        }
+    }
+    Window(stringResource(Res.string.multiplayer), onClose, Glyph.People, footer = actions) {
         when {
             remote != null -> {
                 Text(remote.server, color = c.text, style = KitType.Lead, fontWeight = FontWeight.SemiBold)
@@ -450,7 +482,6 @@ fun PlayersWindow(
                     val locked = polled(remote) { remote.companies.any { it.id == runner.company && it.locked } }
                     CompanyPassword(locked) { remote.lock(it) }
                 }
-                BigButton(stringResource(Res.string.leave), glyph = Glyph.Exit, onClick = onLeave)
             }
             host != null -> {
                 Head(stringResource(Res.string.players_join_at))
@@ -474,17 +505,11 @@ fun PlayersWindow(
                     val locked = polled(host) { host.companies.any { it.id == runner.company && it.locked } }
                     CompanyPassword(locked) { host.lock(runner.company, it) }
                 }
-                BigButton(stringResource(Res.string.close_to_players), glyph = Glyph.Remove, onClick = onShut)
             }
             LanDiscovery.available -> {
-                var password by remember { mutableStateOf("") }
                 Field(settings.playerName, stringResource(Res.string.your_name), { settings.playerName = it.take(Host.NAME_MOST) })
                 Field(password, stringResource(Res.string.password), { password = it }, secret = true)
                 if (problem != null) Text(problem, color = c.bad, style = KitType.Body)
-                BigButton(stringResource(Res.string.open_to_players), primary = true, enabled = !opening, glyph = Glyph.People) {
-                    settings.save()
-                    onOpen(password)
-                }
             }
         }
     }
@@ -496,34 +521,54 @@ fun ChatWindow(read: () -> List<ChatLine>, say: (String) -> Unit, onClose: () ->
     val c = LocalColors.current
     val lines = polled(Unit) { read() }
     var text by remember { mutableStateOf("") }
-    Window(stringResource(Res.string.chat), onClose, Glyph.Chat) {
-        if (lines.isEmpty()) Text(stringResource(Res.string.no_chat), color = c.textDim, style = KitType.Body)
-        for (l in lines) {
-            if (l.event != 0) {
-                val text = when (l.event) {
-                    ChatEvent.JOINED -> stringResource(Res.string.chat_joined, l.name)
-                    ChatEvent.LEFT -> stringResource(Res.string.chat_left, l.name)
-                    else -> stringResource(Res.string.chat_back, l.name)
+    Window(
+        stringResource(Res.string.chat), onClose, Glyph.Chat, maxWidth = 700.dp, scrollable = false,
+        footer = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                    Field(text, stringResource(Res.string.message), { text = it.take(Host.CHAT_MOST) })
                 }
-                Text(text, color = c.textDim, style = KitType.Body)
-                continue
+                ActionButton(stringResource(Res.string.send), enabled = text.isNotBlank(), strong = true) {
+                    say(text.trim())
+                    text = ""
+                }
             }
-            Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(color = if (l.company >= 0) companyColour(l.company) else c.textDim, fontWeight = FontWeight.SemiBold)) { append(l.name) }
-                    append("  ")
-                    append(l.text)
-                },
-                color = c.text, style = KitType.Body,
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
-                Field(text, stringResource(Res.string.message), { text = it.take(Host.CHAT_MOST) })
-            }
-            ActionButton(stringResource(Res.string.send), enabled = text.isNotBlank(), strong = true) {
-                say(text.trim())
-                text = ""
+        },
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val columns = maxWidth >= 500.dp
+            Column(
+                Modifier.fillMaxWidth()
+                    .then(if (columns) Modifier.heightIn(max = 480.dp) else Modifier)
+                    .verticalScroll(rememberScrollState(), reverseScrolling = true),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (lines.isEmpty()) Text(stringResource(Res.string.no_chat), color = c.textDim, style = KitType.Body)
+                for (line in lines) {
+                    val nameColour = if (line.company >= 0) companyColour(line.company) else c.textDim
+                    when {
+                        line.event != 0 -> {
+                            val event = when (line.event) {
+                                ChatEvent.JOINED -> Res.string.chat_joined
+                                ChatEvent.LEFT -> Res.string.chat_left
+                                else -> Res.string.chat_back
+                            }
+                            Text(stringResource(event, line.name), color = c.textDim, style = KitType.Body)
+                        }
+                        columns -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(line.name, color = nameColour, style = KitType.Body, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(112.dp))
+                            Text(line.text, color = c.text, style = KitType.Body, modifier = Modifier.weight(1f))
+                        }
+                        else -> Text(
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(color = nameColour, fontWeight = FontWeight.SemiBold)) { append(line.name) }
+                                append("  ")
+                                append(line.text)
+                            },
+                            color = c.text, style = KitType.Body,
+                        )
+                    }
+                }
             }
         }
     }
@@ -537,7 +582,10 @@ fun ChatWindow(read: () -> List<ChatLine>, say: (String) -> Unit, onClose: () ->
 fun LostWindow(state: Reconnect.State?, onTryAgain: () -> Unit, onClose: () -> Unit) {
     val c = LocalColors.current
     when (state) {
-        is Reconnect.State.Trying -> Window(stringResource(Res.string.reconnecting), onClose, Glyph.People) {
+        is Reconnect.State.Trying -> Window(
+            stringResource(Res.string.reconnecting), onClose, Glyph.People,
+            footer = { WindowActions { WindowAction(stringResource(Res.string.cancel), strong = true, onClick = onClose) } },
+        ) {
             // Ticks so the seconds count down.
             val seconds by produceState(state.secondsToNext(), state) {
                 while (true) { value = state.secondsToNext(); delay(250) }
@@ -547,31 +595,35 @@ fun LostWindow(state: Reconnect.State?, onTryAgain: () -> Unit, onClose: () -> U
                 if (seconds > 0) stringResource(Res.string.reconnect_next, seconds) else stringResource(Res.string.reconnect_now),
                 color = c.textDim, style = KitType.Body,
             )
-            BigButton(stringResource(Res.string.cancel), primary = true, glyph = Glyph.Remove, onClick = onClose)
         }
-        else -> Window(stringResource(Res.string.connection_lost), onClose, Glyph.People) {
+        else -> {
             val gave = state as? Reconnect.State.GaveUp
-            val why = when (gave?.reason) {
-                null -> stringResource(Res.string.connection_lost_line)
-                Reconnect.TIMED_OUT -> stringResource(Res.string.reconnect_timed_out)
-                Reconnect.CANT_LOAD -> stringResource(Res.string.cant_load, gave.detail)
-                Reject.VERSION -> stringResource(Res.string.refused_version)
-                Reject.PASSWORD -> stringResource(Res.string.needs_password)
-                Reject.COMPANY_PASSWORD -> stringResource(Res.string.needs_company_password)
-                Reject.FULL -> stringResource(Res.string.refused_full)
-                Reject.NO_COMPANY -> stringResource(Res.string.refused_company)
-                Reject.KICKED -> stringResource(Res.string.refused_kicked)
-                Reject.CLOSED -> stringResource(Res.string.reconnect_closed)
-                Reject.REPLACED -> stringResource(Res.string.reconnect_replaced)
-                Reject.TOO_SLOW -> stringResource(Res.string.reconnect_too_slow)
-                else -> stringResource(Res.string.reconnect_gave_up)
-            }
-            Text(why, color = c.text, style = KitType.Body)
-            if (gave != null && gave.reason in setOf(Reconnect.TIMED_OUT, Reconnect.CANT_LOAD, Reject.FULL, Reject.TOO_SLOW)) {
-                BigButton(stringResource(Res.string.try_again), primary = true, glyph = Glyph.Play, onClick = onTryAgain)
-                BigButton(stringResource(Res.string.title_screen), glyph = Glyph.Exit, onClick = onClose)
-            } else {
-                BigButton(stringResource(Res.string.title_screen), primary = true, glyph = Glyph.Exit, onClick = onClose)
+            val canRetry = gave != null && gave.reason in setOf(Reconnect.TIMED_OUT, Reconnect.CANT_LOAD, Reject.FULL, Reject.TOO_SLOW)
+            Window(
+                stringResource(Res.string.connection_lost), onClose, Glyph.People,
+                footer = {
+                    WindowActions {
+                        WindowAction(stringResource(Res.string.title_screen), strong = !canRetry, onClick = onClose)
+                        if (canRetry) WindowAction(stringResource(Res.string.try_again), strong = true, onClick = onTryAgain)
+                    }
+                },
+            ) {
+                val why = when (gave?.reason) {
+                    null -> stringResource(Res.string.connection_lost_line)
+                    Reconnect.TIMED_OUT -> stringResource(Res.string.reconnect_timed_out)
+                    Reconnect.CANT_LOAD -> stringResource(Res.string.cant_load, gave.detail)
+                    Reject.VERSION -> stringResource(Res.string.refused_version)
+                    Reject.PASSWORD -> stringResource(Res.string.needs_password)
+                    Reject.COMPANY_PASSWORD -> stringResource(Res.string.needs_company_password)
+                    Reject.FULL -> stringResource(Res.string.refused_full)
+                    Reject.NO_COMPANY -> stringResource(Res.string.refused_company)
+                    Reject.KICKED -> stringResource(Res.string.refused_kicked)
+                    Reject.CLOSED -> stringResource(Res.string.reconnect_closed)
+                    Reject.REPLACED -> stringResource(Res.string.reconnect_replaced)
+                    Reject.TOO_SLOW -> stringResource(Res.string.reconnect_too_slow)
+                    else -> stringResource(Res.string.reconnect_gave_up)
+                }
+                Text(why, color = c.text, style = KitType.Body)
             }
         }
     }

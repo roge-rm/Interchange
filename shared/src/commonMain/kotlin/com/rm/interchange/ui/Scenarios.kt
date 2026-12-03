@@ -157,19 +157,23 @@ fun ScenariosWindow(
     var deleting by remember { mutableStateOf(false) }
     val shown = open
     if (shown != null) {
-        Window(shown.title, { open = null; deleting = false }, Glyph.Flag) {
+        Window(
+            shown.title, { open = null; deleting = false }, Glyph.Flag,
+            footer = {
+                WindowActions {
+                    if (shown.own) {
+                        WindowAction(stringResource(Res.string.edit)) { onEdit(shown) }
+                        WindowAction(stringResource(Res.string.delete), strong = deleting) {
+                            if (deleting) { deleting = false; open = null; onDelete(shown) } else deleting = true
+                        }
+                    }
+                    WindowAction(stringResource(Res.string.play), strong = true) { onPlay(shown) }
+                }
+            },
+        ) {
             if (error != null) Text(error, color = c.bad, style = KitType.Body)
             if (shown.startYear > 0) Text(stringResource(Res.string.scenario_line, shown.startYear), color = c.textDim, style = KitType.ListLine)
             Paragraphs(shown.intro)
-            BigButton(stringResource(Res.string.play), primary = true, glyph = Glyph.Play) { onPlay(shown) }
-            if (shown.own) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) { BigButton(stringResource(Res.string.edit), glyph = Glyph.Land) { onEdit(shown) } }
-                Box(Modifier.weight(1f)) {
-                    BigButton(stringResource(Res.string.delete), primary = deleting, glyph = Glyph.Remove) {
-                        if (deleting) { deleting = false; open = null; onDelete(shown) } else deleting = true
-                    }
-                }
-            }
         }
         return
     }
@@ -247,7 +251,10 @@ fun ScenarioWindow(world: World, send: (Command) -> Unit, onClose: () -> Unit) {
         send(Command.SetScenario(me, title, intro, moneyText.toLongOrNull() ?: s.money, loanText.toLongOrNull() ?: 0L, win, year, s.chapter))
         onClose()
     }
-    Window(stringResource(Res.string.scenario), ::set, Glyph.Newspaper) {
+    Window(
+        stringResource(Res.string.scenario), ::set, Glyph.Newspaper,
+        footer = { WindowActions { WindowAction(stringResource(Res.string.done), strong = true, onClick = ::set) } },
+    ) {
         Field(title, stringResource(Res.string.scenario_title), { title = it.take(Scenario.TITLE_MOST) })
         LongField(intro, stringResource(Res.string.scenario_intro)) { intro = it.take(Scenario.INTRO_MOST) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -258,7 +265,6 @@ fun ScenarioWindow(world: World, send: (Command) -> Unit, onClose: () -> Unit) {
         val rules = stringArrayResource(Res.array.win_rules)
         FillChips(listOf(Scenario.ALL, Scenario.ANY), win, { rules.getOrElse(it) { "" } }) { win = it }
         StepSlider(stringResource(Res.string.start_year), START_YEARS, year.coerceIn(START_YEARS.first(), START_YEARS.last()).let { y -> START_YEARS.minBy { kotlin.math.abs(it - y) } }, { "$it" }) { year = it }
-        BigButton(stringResource(Res.string.done), primary = true, glyph = Glyph.Tick, onClick = ::set)
     }
 }
 
@@ -354,7 +360,18 @@ fun EditorGoalsWindow(world: World, draft: GoalDraft?, onDraft: (GoalDraft?) -> 
     val cargoes = cargoNames()
     val lang = languageCode()
     var listing by remember { mutableStateOf<GoalSlot?>(null) }
-    Window(stringResource(Res.string.add_goal), { onDraft(null) }, Glyph.Plus) {
+    val goal = draftGoal(draft, start)
+    Window(
+        stringResource(Res.string.add_goal), { onDraft(null) }, Glyph.Plus,
+        footer = {
+            WindowActions {
+                WindowAction(stringResource(Res.string.add_goal), enabled = goal != null && goals.size < GOALS_MOST, strong = true) {
+                    if (goal != null) send(Command.SetGoals(me, goals.map(::asked) + goal))
+                    onDraft(null)
+                }
+            }
+        },
+    ) {
         Head(stringResource(Res.string.goal_kind))
         OptionGroup((0 until Goal.KINDS).toList(), draft.kind, ::goalGlyph, { kinds.getOrElse(it) { "" } }, perRow = 3) {
             draft.kind = it
@@ -409,11 +426,6 @@ fun EditorGoalsWindow(world: World, draft: GoalDraft?, onDraft: (GoalDraft?) -> 
             Box(Modifier.weight(1f)) { Field(draft.amount, stringResource(amountLabel), { draft.amount = digits(it) }, keyboard = KeyboardType.Number) }
             Box(Modifier.weight(1f)) { Field(draft.deadline, stringResource(Res.string.deadline_year), { draft.deadline = digits(it, 4) }, keyboard = KeyboardType.Number) }
         }
-        val goal = draftGoal(draft, start)
-        BigButton(stringResource(Res.string.add_goal), primary = true, enabled = goal != null && goals.size < GOALS_MOST, glyph = Glyph.Tick) {
-            if (goal != null) send(Command.SetGoals(me, goals.map(::asked) + goal))
-            onDraft(null)
-        }
     }
 }
 
@@ -459,10 +471,16 @@ fun SaveScenarioWindow(world: World, onSave: (String) -> Unit, onClose: () -> Un
     val untitled = stringResource(Res.string.untitled)
     var name by remember { mutableStateOf(SavedScenarios.fileName(world.scenario?.title.orEmpty()).ifEmpty { SavedScenarios.fileName(untitled) }) }
     val clean = SavedScenarios.fileName(name)
-    Window(stringResource(Res.string.save_scenario), onClose, Glyph.Save) {
+    Window(
+        stringResource(Res.string.save_scenario), onClose, Glyph.Save,
+        footer = {
+            WindowActions {
+                WindowAction(stringResource(Res.string.save_scenario), enabled = clean.isNotEmpty(), strong = true) { onSave(clean) }
+            }
+        },
+    ) {
         Field(name, stringResource(Res.string.file_name), { name = it.take(Scenario.TITLE_MOST) })
         if (clean.isNotEmpty() && SavedScenarios.exists(clean)) Text(stringResource(Res.string.file_exists), color = c.warn, style = KitType.ListLine)
-        BigButton(stringResource(Res.string.save_scenario), primary = true, enabled = clean.isNotEmpty(), glyph = Glyph.Save) { onSave(clean) }
     }
 }
 
@@ -472,7 +490,10 @@ fun IntroWindow(world: World, onStart: () -> Unit) {
     val c = LocalColors.current
     val s = world.scenario ?: return
     val rules = stringArrayResource(Res.array.win_rules)
-    Window(s.title.ifBlank { stringResource(Res.string.untitled) }, onStart, Glyph.Flag) {
+    Window(
+        s.title.ifBlank { stringResource(Res.string.untitled) }, onStart, Glyph.Flag,
+        footer = { WindowActions { WindowAction(stringResource(Res.string.start), strong = true, onClick = onStart) } },
+    ) {
         Text(date(world.day, world.startYear), color = c.textDim, style = KitType.ListLine)
         Paragraphs(s.intro)
         if (world.goals.isNotEmpty()) {
@@ -480,7 +501,6 @@ fun IntroWindow(world: World, onStart: () -> Unit) {
             for (g in world.goals) ListRow(goalGlyph(g.kind), goalText(world, g), null, null)
             if (world.goals.size > 1) Text(rules.getOrElse(s.win) { "" }, color = c.textDim, style = KitType.ListLine)
         }
-        BigButton(stringResource(Res.string.start), primary = true, glyph = Glyph.Play, onClick = onStart)
     }
 }
 
@@ -490,11 +510,17 @@ fun OutcomeWindow(world: World, onKeepPlaying: () -> Unit, onTitle: () -> Unit) 
     val c = LocalColors.current
     val s = world.scenario ?: return
     val won = s.outcome == Scenario.WON
-    Window(stringResource(if (won) Res.string.scenario_won else Res.string.scenario_lost), onKeepPlaying, if (won) Glyph.Tick else Glyph.Flag) {
+    Window(
+        stringResource(if (won) Res.string.scenario_won else Res.string.scenario_lost), onKeepPlaying, if (won) Glyph.Tick else Glyph.Flag,
+        footer = {
+            WindowActions {
+                WindowAction(stringResource(Res.string.title_screen), onClick = onTitle)
+                WindowAction(stringResource(Res.string.keep_playing), strong = true, onClick = onKeepPlaying)
+            }
+        },
+    ) {
         if (s.title.isNotBlank()) Text(s.title, color = c.text, style = KitType.Lead, fontWeight = FontWeight.SemiBold)
         Text(stringResource(if (won) Res.string.scenario_won_line else Res.string.scenario_lost_line), color = c.text, style = KitType.Label)
-        BigButton(stringResource(Res.string.keep_playing), primary = true, glyph = Glyph.Play, onClick = onKeepPlaying)
-        BigButton(stringResource(Res.string.title_screen), glyph = Glyph.Exit, onClick = onTitle)
     }
 }
 

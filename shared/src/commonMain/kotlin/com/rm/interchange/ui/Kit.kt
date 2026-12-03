@@ -7,9 +7,12 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +44,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import com.rm.interchange.audio.Sounds
 import com.rm.interchange.res.Res
 import com.rm.interchange.res.close
+import com.rm.interchange.res.back
 import com.rm.interchange.res.percent
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
@@ -152,14 +158,23 @@ private fun breaksWord(text: String, end: Int) =
     end in 1 until text.length && !text[end - 1].isWhitespace() && !text[end].isWhitespace() && text[end - 1] != '-'
 
 /**
- * A window over whatever's behind it, which dims and closes the window when
- * tapped or with Esc or B. Its title has a glyph and a close button. It keeps clear of the
- * camera cutout and the bars, and scrolls if the screen is short.
+ * A window over whatever's behind it. Tapping the backdrop or pressing Esc or B goes back when [onBack] is set
+ * or closes the window. It keeps clear of the camera cutout and the bars, and scrolls if the screen is short.
  */
 @Composable
-fun Window(title: String, onClose: () -> Unit, glyph: Glyph? = null, maxWidth: Dp = 480.dp, scrollable: Boolean = true, content: @Composable () -> Unit) {
+fun Window(
+    title: String,
+    onClose: () -> Unit,
+    glyph: Glyph? = null,
+    maxWidth: Dp = 480.dp,
+    scrollable: Boolean = true,
+    onBack: (() -> Unit)? = null,
+    header: (@Composable () -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
     val c = LocalColors.current
-    ClosesWithEsc(onClose)
+    ClosesWithEsc(onBack ?: onClose)
     // With a gamepad, focus goes into the window as it opens, for the d-pad.
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (Gamepad.shown.value) runCatching { focus.requestFocus() } }
@@ -169,7 +184,7 @@ fun Window(title: String, onClose: () -> Unit, glyph: Glyph? = null, maxWidth: D
                 .matchParentSize()
                 .background(Color(0x66000000))
                 .focusProperties { canFocus = false }
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onBack ?: onClose)
                 .clearAndSetSemantics { },
         )
         ChromeBox(
@@ -188,7 +203,9 @@ fun Window(title: String, onClose: () -> Unit, glyph: Glyph? = null, maxWidth: D
         ) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    glyph?.let {
+                    if (onBack != null) {
+                        SquareButton(Glyph.Back, stringResource(Res.string.back), 34.dp, onClick = onBack)
+                    } else glyph?.let {
                         Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(c.accent), contentAlignment = Alignment.Center) {
                             GlyphIcon(it, c.onAccent, Modifier.size(20.dp))
                         }
@@ -199,10 +216,72 @@ fun Window(title: String, onClose: () -> Unit, glyph: Glyph? = null, maxWidth: D
                     )
                     SquareButton(Glyph.Remove, stringResource(Res.string.close), 34.dp, onClick = onClose)
                 }
-                Column(Modifier.padding(top = 14.dp).then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+                if (header != null) Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { header() }
+                Column(
+                    Modifier.padding(top = 14.dp)
+                        .then(if (footer != null) Modifier.weight(1f, fill = false) else Modifier)
+                        .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) { content() }
+                if (footer != null) {
+                    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(Modifier.fillMaxWidth().height(1.dp).background(c.chromeEdge))
+                        footer()
+                    }
+                }
             }
         }
     }
+}
+
+/** The actions for the whole window, below its scrolling contents. */
+@Composable
+internal fun WindowActions(content: @Composable () -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
+}
+
+@Composable
+internal fun WindowAction(label: String, enabled: Boolean = true, strong: Boolean = false, onClick: () -> Unit) {
+    ActionButton(label, enabled, strong) {
+        Sounds.click()
+        onClick()
+    }
+}
+
+/** The width left after the window's margins and padding. */
+internal val WindowPaneWidth = 720.dp
+internal val WindowPaneGap = 20.dp
+
+/** Two independently scrolling panes on wide windows, one scroll on narrow windows. */
+@Composable
+internal fun WindowPanes(first: @Composable () -> Unit, second: @Composable () -> Unit, firstShare: Float = 0.5f) {
+    val firstContent by rememberUpdatedState(first)
+    val secondContent by rememberUpdatedState(second)
+    val firstPane = remember { movableContentOf { firstContent() } }
+    val secondPane = remember { movableContentOf { secondContent() } }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= WindowPaneWidth) {
+            Row(horizontalArrangement = Arrangement.spacedBy(WindowPaneGap)) {
+                WindowPane(Modifier.weight(firstShare), firstPane)
+                WindowPane(Modifier.weight(1f - firstShare), secondPane)
+            }
+        } else {
+            WindowPane(Modifier.fillMaxWidth()) {
+                firstPane()
+                Spacer(Modifier.height(4.dp))
+                secondPane()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WindowPane(modifier: Modifier, content: @Composable () -> Unit) {
+    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
 }
 
 /** Focus moves the d-pad, arrows and Tab make. */
@@ -485,8 +564,13 @@ fun TogglePill(text: String, on: Boolean, modifier: Modifier = Modifier, onChang
 
 /** [first] and [second] side by side, an equal share each, when [wide]; else one above the other. */
 @Composable
-fun SideBySide(wide: Boolean, first: @Composable () -> Unit, second: @Composable () -> Unit) {
-    if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+fun SideBySide(
+    wide: Boolean,
+    first: @Composable () -> Unit,
+    second: @Composable () -> Unit,
+    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
+) {
+    if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = verticalAlignment) {
         Box(Modifier.weight(1f)) { first() }
         Box(Modifier.weight(1f)) { second() }
     } else {

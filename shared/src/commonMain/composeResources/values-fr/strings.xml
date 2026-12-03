@@ -125,6 +125,8 @@
     <string name="save">Enregistrer</string>
     <string name="saved">Enregistré</string>
     <string name="settings">Paramètres</string>
+    <string name="settings_general">Général</string>
+    <string name="settings_controls">Commandes</string>
     <string name="title_screen">Écran titre</string>
     <string name="back">Retour</string>
     <string name="autosave">Sauvegarde auto</string>
@@ -162,7 +164,7 @@
     <string name="colours_standard">Standard</string>
     <string name="colours_safe">Adaptées au daltonisme</string>
     <string name="language">Langue</string>
-    <string name="language_phone">Langue du téléphone</string>
+    <string name="language_phone">Langue du système</string>
     <string name="autosave_every">Sauvegarde auto</string>
     <string-array name="autosave_levels">
         <item>Jamais</item><item>Chaque mois</item><item>Aux 3 mois</item><item>Chaque année</item>

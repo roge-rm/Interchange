@@ -2,10 +2,15 @@ package com.rm.interchange.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -13,6 +18,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntOffset
@@ -79,30 +87,77 @@ fun PacksWindow(packs: List<Pack>, adding: Boolean, message: String?, failed: Bo
     val all = listOf(Packs.BASE) + packs
     val page = open?.let { id -> packs.firstOrNull { it.id == id } }
     if (open != null && page == null) open = null
-    Window(page?.name(lang) ?: stringResource(Res.string.packs), { if (page != null) open = null else onClose() }, Glyph.Package) {
-        if (page == null) {
-            BigButton(stringResource(if (adding) Res.string.adding_pack else Res.string.add_pack), primary = true, enabled = !adding, glyph = Glyph.Plus, onClick = onAdd)
-            if (message != null) Text(message, color = if (failed) c.bad else c.text, style = KitType.Body)
-        }
-        FillChips(PackKind.entries, filter, { kindName(it) }) { filter = it }
-        if (page != null) {
-            PackPage(page, all, filter, lang)
-            if (removing == page.id) ActionButton(stringResource(Res.string.remove), strong = true) { removing = null; open = null; onRemove(page) }
-            else BigButton(stringResource(Res.string.remove), glyph = Glyph.Remove) { removing = page.id }
-        } else for (p in all) if (p.has(filter)) {
-            val about = p.description(lang)
+    val packList: @Composable (Boolean) -> Unit = { split ->
+        if (message != null) Text(message, color = if (failed) c.bad else c.text, style = KitType.Body)
+        for (p in all) if (p.has(filter)) key(p.id) {
+            val about = if (split) "" else p.description(lang)
             PictureRow(
                 p.name(lang),
                 icon = { Badge(Glyph.Package, size = 40.dp) },
                 line = stringResource(Res.string.pack_line, p.version, p.author),
                 stats = adds(p),
+                selected = p.id == open,
                 onClick = if (p.id == Packs.BASE_ID) null else ({ open = p.id }),
-                end = if (p.id == Packs.BASE_ID) null else ({
-                    if (removing == p.id) ActionButton(stringResource(Res.string.remove), strong = true) { removing = null; onRemove(p) }
+                role = if (split) Role.RadioButton else Role.Button,
+                end = if (p.id == Packs.BASE_ID || open == p.id) null else ({
+                    if (removing == p.id) ActionButton(stringResource(Res.string.remove), strong = true) {
+                        removing = null
+                        onRemove(p)
+                    }
                     else SquareButton(Glyph.Remove, stringResource(Res.string.remove), 34.dp) { removing = p.id }
                 }),
                 below = if (about.isEmpty()) null else ({ Text(about, color = c.textDim, style = KitType.Dim) }),
             )
+        }
+    }
+    val removePage: (@Composable () -> Unit)? = page?.let { pack ->
+        {
+            WindowActions {
+                ActionButton(stringResource(Res.string.remove), strong = removing == pack.id) {
+                    if (removing == pack.id) {
+                        removing = null
+                        open = null
+                        onRemove(pack)
+                    } else removing = pack.id
+                }
+            }
+        }
+    }
+    val filters: @Composable () -> Unit = { FillChips(PackKind.entries, filter, { kindName(it) }) { filter = it } }
+    val add: @Composable () -> Unit = {
+        ActionButton(stringResource(if (adding) Res.string.adding_pack else Res.string.add_pack), enabled = !adding, strong = true, onClick = onAdd)
+    }
+    Window(
+        stringResource(Res.string.packs), onClose, Glyph.Package, maxWidth = 900.dp, scrollable = false,
+        onBack = if (page == null) null else ({ open = null }),
+        header = {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth >= WindowPaneWidth) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { filters() }
+                        add()
+                    }
+                } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    filters()
+                    if (page == null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { add() }
+                }
+            }
+        },
+        footer = removePage,
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (page == null) {
+                WindowPane(Modifier.fillMaxWidth()) { packList(false) }
+            } else if (maxWidth >= WindowPaneWidth) {
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    WindowPane(Modifier.weight(0.36f)) { packList(true) }
+                    key(page.id) {
+                        WindowPane(Modifier.weight(0.64f)) { PackDetails(page, all, filter, lang) }
+                    }
+                }
+            } else key(page.id) {
+                WindowPane(Modifier.fillMaxWidth()) { PackDetails(page, all, filter, lang) }
+            }
         }
     }
 }
@@ -131,6 +186,12 @@ private fun adds(p: Pack): String {
         if (industries > 0) pluralStringResource(Res.plurals.industries_count, industries, industries) else null,
         if (cargo > 0) pluralStringResource(Res.plurals.cargo_count, cargo, cargo) else null,
     ).joinToString(" · ")
+}
+
+@Composable
+private fun PackDetails(p: Pack, all: List<Pack>, filter: PackKind, lang: String) {
+    Text(p.name(lang), color = LocalColors.current.text, style = KitType.Lead, modifier = Modifier.semantics { heading() })
+    PackPage(p, all, filter, lang)
 }
 
 /** One pack's page: its words, problems, then what it adds, changes and turns off, narrowed to [filter]. */

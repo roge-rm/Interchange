@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +66,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -90,6 +92,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
@@ -521,32 +524,85 @@ fun LoadWindow(saves: List<SavedGames.Entry>, error: String?, onLoad: (SavedGame
     }
 }
 
-/** The player's settings: the language, how often the game saves itself, what's drawn over the map, the volume, the keys and the controller's buttons. */
+private enum class SettingsSection(val label: StringResource) {
+    General(Res.string.settings_general),
+    Map(Res.string.overview_map),
+    Sound(Res.string.sound),
+    Controls(Res.string.settings_controls),
+}
+
 @Composable
 fun SettingsWindow(settings: Settings, onClose: () -> Unit) {
-    Window(stringResource(Res.string.settings), onClose, Glyph.Gear) {
-        Head(stringResource(Res.string.language))
-        // Each language named in itself, so it can be found from any other.
-        val languages = listOf("" to stringResource(Res.string.language_phone), "en" to "English", "fr" to "Français")
-        FillChips(languages.map { it.first }, settings.language, { code -> languages.first { it.first == code }.second }) { settings.language = it; settings.save() }
-        Head(stringResource(Res.string.colours))
-        val sets = listOf(false, true)
-        FillChips(sets, settings.safeColours, { stringResource(if (it) Res.string.colours_safe else Res.string.colours_standard) }) { settings.safeColours = it; settings.save() }
-        Head(stringResource(Res.string.autosave_every))
-        val levels = stringArrayResource(Res.array.autosave_levels)
-        FillChips(Settings.AUTOSAVE_DAYS.indices.toList(), settings.autosave, { levels.getOrElse(it) { "$it" } }) { settings.autosave = it; settings.save() }
-        Head(stringResource(Res.string.overlays))
-        OverlayToggles(settings)
-        TogglePill(stringResource(Res.string.first_route_setting), settings.checklist, Modifier.fillMaxWidth()) { settings.checklist = it; settings.save() }
-        Head(stringResource(Res.string.sound))
-        VolumeSlider(stringResource(Res.string.sound_everything), settings.sound, set = { settings.sound = it }, settled = { settings.save() })
-        VolumeSlider(stringResource(Res.string.sound_world), settings.world, set = { settings.world = it }, settled = { settings.save() })
-        VolumeSlider(stringResource(Res.string.sound_tools), settings.tools, set = { settings.tools = it }, settled = { settings.save() })
-        VolumeSlider(stringResource(Res.string.sound_music), settings.music, set = { settings.music = it }, settled = { settings.save() })
-        Head(stringResource(Res.string.keys))
-        KeyList()
-        Head(stringResource(Res.string.controller))
-        KeyList(pad = true)
+    var section by remember { mutableStateOf(SettingsSection.General) }
+    Window(stringResource(Res.string.settings), onClose, Glyph.Gear, maxWidth = 820.dp, scrollable = false) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val height = Modifier.height(minOf(maxHeight, 400.dp))
+            if (maxWidth >= 620.dp) {
+                Row(height, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    WindowPane(Modifier.width(140.dp)) {
+                        for (item in SettingsSection.entries) {
+                            BigButton(stringResource(item.label), primary = section == item,
+                                modifier = Modifier.semantics { selected = section == item },
+                            ) { section = item }
+                        }
+                    }
+                    key(section) {
+                        WindowPane(Modifier.weight(1f)) { SettingsPage(section, settings) }
+                    }
+                }
+            } else {
+                Column(height, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FillChips(SettingsSection.entries, section, { stringResource(it.label) }) { section = it }
+                    key(section) {
+                        WindowPane(Modifier.fillMaxWidth()) { SettingsPage(section, settings) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPage(section: SettingsSection, settings: Settings) {
+    when (section) {
+        SettingsSection.General -> {
+            Head(stringResource(Res.string.language))
+            // Each language named in itself, so it can be found from any other.
+            val languages = listOf("" to stringResource(Res.string.language_phone), "en" to "English", "fr" to "Français")
+            FillChips(languages.map { it.first }, settings.language, { code -> languages.first { it.first == code }.second }) { settings.language = it; settings.save() }
+            Head(stringResource(Res.string.colours))
+            val sets = listOf(false, true)
+            FillChips(sets, settings.safeColours, { stringResource(if (it) Res.string.colours_safe else Res.string.colours_standard) }) { settings.safeColours = it; settings.save() }
+            Head(stringResource(Res.string.autosave_every))
+            val levels = stringArrayResource(Res.array.autosave_levels)
+            FillChips(Settings.AUTOSAVE_DAYS.indices.toList(), settings.autosave, { levels.getOrElse(it) { "$it" } }) { settings.autosave = it; settings.save() }
+        }
+        SettingsSection.Map -> {
+            Head(stringResource(Res.string.overlays))
+            OverlayToggles(settings)
+            TogglePill(stringResource(Res.string.first_route_setting), settings.checklist, Modifier.fillMaxWidth()) { settings.checklist = it; settings.save() }
+        }
+        SettingsSection.Sound -> {
+            VolumeSlider(stringResource(Res.string.sound_everything), settings.sound, set = { settings.sound = it }, settled = { settings.save() })
+            VolumeSlider(stringResource(Res.string.sound_world), settings.world, set = { settings.world = it }, settled = { settings.save() })
+            VolumeSlider(stringResource(Res.string.sound_tools), settings.tools, set = { settings.tools = it }, settled = { settings.save() })
+            VolumeSlider(stringResource(Res.string.sound_music), settings.music, set = { settings.music = it }, settled = { settings.save() })
+        }
+        SettingsSection.Controls -> {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                SideBySide(maxWidth >= 560.dp, verticalAlignment = Alignment.Top, first = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Head(stringResource(Res.string.keys))
+                        KeyList()
+                    }
+                }, second = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Head(stringResource(Res.string.controller))
+                        KeyList(pad = true)
+                    }
+                })
+            }
+        }
     }
 }
 
@@ -651,29 +707,7 @@ fun VehiclesWindow(runner: com.rm.interchange.server.GameThread, onOpen: (ShowVe
     LaunchedEffect(groups, group) {
         if (group >= 0 && groups.none { it.id == group }) group = -1
     }
-    Window(stringResource(Res.string.vehicles), onClose, Glyph.Train) {
-        ButtonTiles(listOf(
-            TileButton(Glyph.Calendar, stringResource(Res.string.services), onClick = onServices),
-            TileButton(Glyph.Renew, stringResource(Res.string.upgrades), onClick = onUpgrades),
-        ))
-        FillChips(listOf(ShowVehicle.ALL, ShowVehicle.TRAIN, ShowVehicle.ROAD, ShowVehicle.SHIP, ShowVehicle.AIRCRAFT), kind, { k ->
-            stringResource(when (k) {
-                ShowVehicle.TRAIN -> Res.string.group_rail
-                ShowVehicle.ROAD -> Res.string.group_road
-                ShowVehicle.SHIP -> Res.string.group_water
-                ShowVehicle.AIRCRAFT -> Res.string.group_air
-                else -> Res.string.vehicles_all
-            })
-        }) { kind = it }
-        if (kind != ShowVehicle.ALL) {
-            FillChips(listOf(-1) + groups.map { it.id }, selected, { id ->
-                if (id == -1) stringResource(Res.string.vehicles_all) else groups.first { it.id == id }.name
-            }) { group = it }
-            if (selected != -1) {
-                Head(stringResource(Res.string.upgrade_rules), Glyph.Replace)
-                UpgradeRules(runner, v, kind, selected)
-            }
-        }
+    val list: @Composable () -> Unit = {
         val trains = if (kind == ShowVehicle.ALL || kind == ShowVehicle.TRAIN) v.trains.filter { it.owner == me && (selected == -1 || it.group == selected) }.byFleet({ it.number }, { it.id }) else emptyList()
         val roads = if (kind == ShowVehicle.ALL || kind == ShowVehicle.ROAD) v.roadVehicles.filter { it.owner == me && (selected == -1 || it.group == selected) }.byFleet({ it.number }, { it.id }) else emptyList()
         val ships = if (kind == ShowVehicle.ALL || kind == ShowVehicle.SHIP) v.ships.filter { it.owner == me && (selected == -1 || it.group == selected) }.byFleet({ it.number }, { it.id }) else emptyList()
@@ -685,6 +719,54 @@ fun VehiclesWindow(runner: com.rm.interchange.server.GameThread, onOpen: (ShowVe
         vehicleKind(kind, ShowVehicle.ROAD, stringResource(Res.string.group_road), roads, Glyph.Bus, { roadVehicleName(it) }, { roadStatus(v, it) }, { it.wrecked }, { roadWrong(it) }, { it.profitThisYear }, { it.id }, { it.x }, { it.y }, onOpen)
         vehicleKind(kind, ShowVehicle.SHIP, stringResource(Res.string.group_water), ships, Glyph.Ship, { shipName(it) }, { shipStatus(v, it) }, { false }, { shipWrong(it) }, { it.profitThisYear }, { it.id }, { it.x }, { it.y }, onOpen)
         vehicleKind(kind, ShowVehicle.AIRCRAFT, stringResource(Res.string.group_air), aircraft, Glyph.Air, { aircraftName(it) }, { aircraftStatus(v, it) }, { it.wrecked }, { aircraftWrong(it) }, { it.profitThisYear }, { it.id }, { it.x }, { it.y }, onOpen)
+    }
+    Window(
+        stringResource(Res.string.vehicles), onClose, Glyph.Train, maxWidth = 880.dp, scrollable = false, header = {
+            val filters: @Composable () -> Unit = {
+                FillChips(listOf(ShowVehicle.ALL, ShowVehicle.TRAIN, ShowVehicle.ROAD, ShowVehicle.SHIP, ShowVehicle.AIRCRAFT), kind, { k ->
+                    stringResource(when (k) {
+                        ShowVehicle.TRAIN -> Res.string.group_rail
+                        ShowVehicle.ROAD -> Res.string.group_road
+                        ShowVehicle.SHIP -> Res.string.group_water
+                        ShowVehicle.AIRCRAFT -> Res.string.group_air
+                        else -> Res.string.vehicles_all
+                    })
+                }) { kind = it }
+            }
+            val actions: @Composable () -> Unit = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton(stringResource(Res.string.services), onClick = onServices)
+                    ActionButton(stringResource(Res.string.upgrades), onClick = onUpgrades)
+                }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val wide = maxWidth >= WindowPaneWidth
+                if (wide) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { filters() }
+                        actions()
+                    }
+                } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    filters()
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { actions() }
+                }
+            }
+        },
+    ) {
+        if (kind == ShowVehicle.ALL || groups.isEmpty()) {
+            WindowPane(Modifier.fillMaxWidth(), content = list)
+        } else {
+            WindowPanes(first = {
+                Head(stringResource(Res.string.vehicle_group))
+                FillChips(listOf(-1) + groups.map { it.id }, selected, { id ->
+                    if (id == -1) stringResource(Res.string.vehicles_all) else groups.first { it.id == id }.name
+                }) { group = it }
+                if (selected != -1) {
+                    Head(stringResource(Res.string.upgrade_rules), Glyph.Replace)
+                    UpgradeRules(runner, v, kind, selected)
+                }
+            }, second = list, firstShare = 0.38f)
+        }
     }
 }
 
@@ -729,14 +811,17 @@ fun FinanceWindow(runner: com.rm.interchange.server.GameThread, onClose: () -> U
         while (true) androidx.compose.runtime.withFrameNanos { value = runner.view?.handling ?: true }
     }
     val co = company ?: return
-    Window(stringResource(Res.string.finances), onClose, Glyph.Graph) {
-        InfoRow(stringResource(Res.string.stat_money), money(co.money), valueColour = if (co.money < 0) c.bad else null)
-        InfoRow(stringResource(Res.string.start_loan), money(co.loan))
-        InfoRow(stringResource(Res.string.loan_limit), money(co.maxLoan))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(KitSpace.Gap, Alignment.End)) {
-            ActionButton(stringResource(Res.string.borrow), enabled = co.loan < co.maxLoan) { runner.request(com.rm.interchange.sim.Command.Loan(me, borrow = true)) }
-            ActionButton(stringResource(Res.string.repay), enabled = co.loan > 0 && co.money >= com.rm.interchange.sim.Prices.LOAN_STEP) { runner.request(com.rm.interchange.sim.Command.Loan(me, borrow = false)) }
+    val balance: @Composable () -> Unit = {
+        Column(
+            Modifier.fillMaxWidth().background(c.button, RoundedCornerShape(10.dp)).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            InfoRow(stringResource(Res.string.stat_money), money(co.money), valueColour = if (co.money < 0) c.bad else null)
+            InfoRow(stringResource(Res.string.start_loan), money(co.loan))
+            InfoRow(stringResource(Res.string.loan_limit), money(co.maxLoan))
         }
+    }
+    val accounts: @Composable () -> Unit = {
         Head(stringResource(Res.string.the_books))
         val rows = listOf(
             Res.string.book_income to com.rm.interchange.sim.Books.INCOME,
@@ -752,30 +837,77 @@ fun FinanceWindow(runner: com.rm.interchange.server.GameThread, onClose: () -> U
         )
         @Composable
         fun line(label: String, a: String, b: String, strong: Boolean = false, colour: androidx.compose.ui.graphics.Color = c.text) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label, color = c.text, style = KitType.ListLine, modifier = Modifier.weight(1f), fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Normal)
-                Text(a, color = colour, style = KitType.ListLine, modifier = Modifier.width(96.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End, fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Normal)
-                Text(b, color = c.textDim, style = KitType.ListLine, modifier = Modifier.width(96.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val style = KitType.ListLine.copy(fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Normal)
+                WordFitText(label, style, c.text, Modifier.weight(1f))
+                WordFitText(a, style, colour, Modifier.width(88.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1)
+                WordFitText(b, style, c.textDim, Modifier.width(88.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1)
             }
         }
-        line("", stringResource(Res.string.this_year), stringResource(Res.string.last_year), colour = c.textDim)
-        val handlingRows = setOf(com.rm.interchange.sim.Books.HANDLING, com.rm.interchange.sim.Books.HANDLING_IN)
-        for ((label, k) in rows) {
-            // With handling off its rows are left out, unless they hold money.
-            if (!handling && k in handlingRows && co.thisYear[k] == 0L && co.lastYear[k] == 0L) continue
-            line(stringResource(label), money(co.thisYear[k]), money(co.lastYear[k]))
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            line("", stringResource(Res.string.this_year), stringResource(Res.string.last_year), colour = c.textDim)
+            FinanceRule()
+            val handlingRows = setOf(com.rm.interchange.sim.Books.HANDLING, com.rm.interchange.sim.Books.HANDLING_IN)
+            for ((label, k) in rows) {
+                // With handling off its rows are left out, unless they hold money.
+                if (!handling && k in handlingRows && co.thisYear[k] == 0L && co.lastYear[k] == 0L) continue
+                line(stringResource(label), money(co.thisYear[k]), money(co.lastYear[k]))
+            }
+            FinanceRule()
+            val total = co.thisYear.sum()
+            line(stringResource(Res.string.book_total), money(total), money(co.lastYear.sum()), strong = true, colour = if (total < 0) c.bad else c.good)
         }
-        val total = co.thisYear.sum()
-        line(stringResource(Res.string.book_total), money(total), money(co.lastYear.sum()), strong = true, colour = if (total < 0) c.bad else c.good)
         Head(stringResource(Res.string.track_upkeep))
         val levels = stringArrayResource(Res.array.upkeep_levels)
         FillChips(listOf(0, 1, 2), co.upkeep, { levels.getOrElse(it) { "" } }) { runner.request(com.rm.interchange.sim.Command.SetUpkeep(me, it)) }
+    }
+    val chartsAndPrices: @Composable () -> Unit = {
         if (co.history.size >= 2) {
             Head(stringResource(Res.string.money_graph))
             MoneyGraph(co.history, Modifier.fillMaxWidth().height(120.dp))
         }
         prices?.let { PricesSection(it) }
     }
+    Window(
+        stringResource(Res.string.finances), onClose, Glyph.Graph, maxWidth = 880.dp, scrollable = false,
+        footer = {
+            WindowActions {
+                ActionButton(stringResource(Res.string.borrow), enabled = co.loan < co.maxLoan) {
+                    runner.request(com.rm.interchange.sim.Command.Loan(me, borrow = true))
+                }
+                ActionButton(stringResource(Res.string.repay), enabled = co.loan > 0 && co.money >= com.rm.interchange.sim.Prices.LOAN_STEP) {
+                    runner.request(com.rm.interchange.sim.Command.Loan(me, borrow = false))
+                }
+            }
+        },
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= WindowPaneWidth) {
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    WindowPane(Modifier.weight(0.56f), content = accounts)
+                    WindowPane(Modifier.weight(0.44f)) {
+                        balance()
+                        chartsAndPrices()
+                    }
+                }
+            } else {
+                WindowPane(Modifier.fillMaxWidth()) {
+                    balance()
+                    accounts()
+                    chartsAndPrices()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FinanceRule() {
+    Spacer(Modifier.fillMaxWidth().height(1.dp).background(LocalColors.current.chromeEdge))
 }
 
 /** Each price as a percent of what it was in the first year, with a chart of them over the years so far. */

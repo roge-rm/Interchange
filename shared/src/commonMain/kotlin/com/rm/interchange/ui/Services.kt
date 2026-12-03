@@ -2,9 +2,11 @@ package com.rm.interchange.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -104,9 +106,11 @@ fun ServicesWindow(runner: GameThread, onOpen: (Int) -> Unit, onValues: () -> Un
     }
     val v = view ?: return
     val c = LocalColors.current
-    Window(stringResource(Res.string.services), onClose, Glyph.Calendar) {
+    Window(
+        stringResource(Res.string.services), onClose, Glyph.Calendar, maxWidth = 680.dp,
+        header = { ActionButton(stringResource(Res.string.company_values), onClick = onValues) },
+    ) {
         if (v.services.isEmpty()) Text(stringResource(Res.string.no_services), color = c.textDim, style = KitType.Body)
-        ButtonTiles(listOf(TileButton(Glyph.Gear, stringResource(Res.string.company_values), onClick = onValues)))
         for (s in v.services) key(s.id) {
             val worst = s.late.maxOrNull() ?: 0
             ListRow(
@@ -146,70 +150,85 @@ fun ServiceWindow(runner: GameThread, id: Int, onVehicle: (ShowVehicle) -> Unit,
         val first = s.vehicleIds.firstOrNull() ?: return
         runner.request(Command.ServiceOrder(me, s.kind, first, what, values, name))
     }
-    Window(serviceTitle(v, s), onClose, Glyph.Calendar) {
-        var text by remember(id) { mutableStateOf(s.name) }
-        // Renamed by someone else: the field follows, unless it's being typed in.
-        var seen by remember(id) { mutableStateOf(s.name) }
-        LaunchedEffect(s.name) {
-            if (text == seen) text = s.name
-            seen = s.name
-        }
-        val clean = cleanGroupName(text)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) { Field(text, stringResource(Res.string.service_name), { text = capGroupName(it) }) }
-            ActionButton(stringResource(Res.string.rename), enabled = clean != s.name, strong = true) { send(Command.ServiceOrder.NAME, name = clean) }
-        }
-        Head(stringResource(Res.string.orders), Glyph.Station)
-        var open by remember(id) { mutableIntStateOf(-1) }
-        val depotWord = stringResource(Res.string.depot)
-        // Conditional orders take no time, so they have no row.
-        for (i in s.orders.indices) if (!Order.isCond(s.orders[i])) key(i) {
-            val o = s.orders[i]
-            val title = if (Order.isDepot(o)) depotWord else stationName(v, Order.station(o))
-            PictureRow(
-                title, icon = { Badge(if (Order.isDepot(o)) Glyph.Depot else Glyph.Station, size = 28.dp) },
-                onClick = { open = if (open == i) -1 else i },
-                below = {
-                    Column(verticalArrangement = Arrangement.spacedBy(KitSpace.Gap)) {
-                        TimeRow(Res.string.service_travel, s.planTravel[i], s.measuredTravel[i], open == i) { send(Command.ServiceOrder.PLAN, intArrayOf(i, it, -1)) }
-                        // A depot, via order or waypoint has no wait to plan.
-                        val stands = !Order.isDepot(o) && !Order.has(o, Order.VIA) && v.stations.firstOrNull { it.id == Order.station(o) }?.waypoint != true
-                        if (stands) TimeRow(Res.string.service_wait, s.planWait[i], s.measuredWait[i], open == i) { send(Command.ServiceOrder.PLAN, intArrayOf(i, -1, it)) }
-                        if (stands) Connections(v, s, i, open == i) { what, values -> send(what, values) }
-                    }
-                },
-            )
-        }
-        ButtonTiles(listOf(
-            TileButton(Glyph.Down, stringResource(Res.string.autofill)) { send(Command.ServiceOrder.AUTOFILL) },
-            TileButton(Glyph.Clear, stringResource(Res.string.clear_times)) { send(Command.ServiceOrder.CLEAR) },
-        ))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(KitSpace.Inline)) {
-            SwitchRow(stringResource(Res.string.timetable), s.timetabled, Modifier.weight(1f)) { send(Command.ServiceOrder.TIMETABLE, intArrayOf(if (it) 1 else 0)) }
-            SwitchRow(stringResource(Res.string.spacing), s.spaced, Modifier.weight(1f)) { send(Command.ServiceOrder.SPACED, intArrayOf(if (it) 1 else 0)) }
-        }
-        if (s.spaced) {
-            Text(
-                if (s.interval > 0) stringResource(Res.string.spacing_interval, daysText(s.interval.toInt())) else stringResource(Res.string.spacing_unknown),
-                color = c.textDim, style = KitType.Dim,
-            )
-        }
-        Head(stringResource(Res.string.vehicles), Glyph.Train)
-        for (k in s.vehicleIds.indices) key(k) {
-            val vid = s.vehicleIds[k]
-            val late = s.late[k]
-            val timed = s.timetabled
-            // Name, glyph, and where it is, by kind.
-            val row: Triple<String, Glyph, ShowVehicle>? = when (s.kind) {
-                ShowVehicle.TRAIN -> v.trains.firstOrNull { it.id == vid }?.let { Triple(trainName(it), Glyph.Train, ShowVehicle(s.kind, vid, it.x, it.y)) }
-                ShowVehicle.ROAD -> v.roadVehicles.firstOrNull { it.id == vid }?.let { Triple(roadVehicleName(it), Glyph.Bus, ShowVehicle(s.kind, vid, it.x, it.y)) }
-                ShowVehicle.SHIP -> v.ships.firstOrNull { it.id == vid }?.let { Triple(shipName(it), Glyph.Ship, ShowVehicle(s.kind, vid, it.x, it.y)) }
-                else -> v.aircraft.firstOrNull { it.id == vid }?.let { Triple(aircraftName(it), Glyph.Air, ShowVehicle(s.kind, vid, it.x, it.y)) }
+    Window(
+        serviceTitle(v, s), onClose, Glyph.Calendar, maxWidth = 920.dp, scrollable = false, header = {
+            var text by remember(id) { mutableStateOf(s.name) }
+            // Renamed by someone else: the field follows, unless it's being typed in.
+            var seen by remember(id) { mutableStateOf(s.name) }
+            LaunchedEffect(s.name) {
+                if (text == seen) text = s.name
+                seen = s.name
             }
-            if (row != null) ListRow(row.second, row.first, if (timed) lateText(late) else null, { onVehicle(row.third) }, lineColour = if (timed) lateColour(late, c) else null)
-        }
+            val clean = cleanGroupName(text)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val width = if (maxWidth >= WindowPaneWidth) (maxWidth - WindowPaneGap) * SERVICE_ORDERS_SHARE else maxWidth
+                Row(
+                    Modifier.width(width),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(Modifier.weight(1f)) { Field(text, stringResource(Res.string.service_name), { text = capGroupName(it) }) }
+                    ActionButton(stringResource(Res.string.rename), enabled = clean != s.name, strong = true) { send(Command.ServiceOrder.NAME, name = clean) }
+                }
+            }
+        },
+    ) {
+        WindowPanes(first = {
+            Head(stringResource(Res.string.orders), Glyph.Station)
+            var open by remember(id) { mutableIntStateOf(-1) }
+            val depotWord = stringResource(Res.string.depot)
+            // Conditional orders take no time, so they have no row.
+            for (i in s.orders.indices) if (!Order.isCond(s.orders[i])) key(i) {
+                val o = s.orders[i]
+                val title = if (Order.isDepot(o)) depotWord else stationName(v, Order.station(o))
+                PictureRow(
+                    title, icon = { Badge(if (Order.isDepot(o)) Glyph.Depot else Glyph.Station, size = 28.dp) },
+                    onClick = { open = if (open == i) -1 else i },
+                    below = {
+                        Column(verticalArrangement = Arrangement.spacedBy(KitSpace.Gap)) {
+                            TimeRow(Res.string.service_travel, s.planTravel[i], s.measuredTravel[i], open == i) { send(Command.ServiceOrder.PLAN, intArrayOf(i, it, -1)) }
+                            // A depot, via order or waypoint has no wait to plan.
+                            val stands = !Order.isDepot(o) && !Order.has(o, Order.VIA) && v.stations.firstOrNull { it.id == Order.station(o) }?.waypoint != true
+                            if (stands) TimeRow(Res.string.service_wait, s.planWait[i], s.measuredWait[i], open == i) { send(Command.ServiceOrder.PLAN, intArrayOf(i, -1, it)) }
+                            if (stands) Connections(v, s, i, open == i) { what, values -> send(what, values) }
+                        }
+                    },
+                )
+            }
+        }, second = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionButton(stringResource(Res.string.autofill)) { send(Command.ServiceOrder.AUTOFILL) }
+                ActionButton(stringResource(Res.string.clear_times)) { send(Command.ServiceOrder.CLEAR) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(KitSpace.Inline)) {
+                SwitchRow(stringResource(Res.string.timetable), s.timetabled, Modifier.weight(1f)) { send(Command.ServiceOrder.TIMETABLE, intArrayOf(if (it) 1 else 0)) }
+                SwitchRow(stringResource(Res.string.spacing), s.spaced, Modifier.weight(1f)) { send(Command.ServiceOrder.SPACED, intArrayOf(if (it) 1 else 0)) }
+            }
+            if (s.spaced) {
+                Text(
+                    if (s.interval > 0) stringResource(Res.string.spacing_interval, daysText(s.interval.toInt())) else stringResource(Res.string.spacing_unknown),
+                    color = c.textDim, style = KitType.Dim,
+                )
+            }
+            Head(stringResource(Res.string.vehicles), Glyph.Train)
+            for (k in s.vehicleIds.indices) key(k) {
+                val vid = s.vehicleIds[k]
+                val late = s.late[k]
+                val timed = s.timetabled
+                // Name, glyph, and where it is, by kind.
+                val row: Triple<String, Glyph, ShowVehicle>? = when (s.kind) {
+                    ShowVehicle.TRAIN -> v.trains.firstOrNull { it.id == vid }?.let { Triple(trainName(it), Glyph.Train, ShowVehicle(s.kind, vid, it.x, it.y)) }
+                    ShowVehicle.ROAD -> v.roadVehicles.firstOrNull { it.id == vid }?.let { Triple(roadVehicleName(it), Glyph.Bus, ShowVehicle(s.kind, vid, it.x, it.y)) }
+                    ShowVehicle.SHIP -> v.ships.firstOrNull { it.id == vid }?.let { Triple(shipName(it), Glyph.Ship, ShowVehicle(s.kind, vid, it.x, it.y)) }
+                    else -> v.aircraft.firstOrNull { it.id == vid }?.let { Triple(aircraftName(it), Glyph.Air, ShowVehicle(s.kind, vid, it.x, it.y)) }
+                }
+                if (row != null) ListRow(row.second, row.first, if (timed) lateText(late) else null, { onVehicle(row.third) }, lineColour = if (timed) lateColour(late, c) else null)
+            }
+        }, firstShare = SERVICE_ORDERS_SHARE)
     }
 }
+
+private const val SERVICE_ORDERS_SHARE = 0.57f
 
 /** A time under an order: [plan] and, in grey, what was [measured], with steppers of a tenth of a day when [editing]. [set] gets the new plan in ticks. */
 @Composable

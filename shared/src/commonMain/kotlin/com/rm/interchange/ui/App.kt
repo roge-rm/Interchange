@@ -1972,7 +1972,9 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             )
         }
 
-        // Along the bottom: what's selected, the tool's tray, and on an upright screen the tools.
+        // On wide maps the selection docks beside the tool rail. The construction controls stay centred.
+        val dockSelection = layout.shape == ScreenShape.Wide && maxWidth >= 840.dp
+        val dockWidth = (maxWidth * 0.38f).coerceAtMost(400.dp)
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -1980,13 +1982,16 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 .padding(gap)
                 // Kept below the status strip, so a tall card is cut to fit rather than running under it.
                 .padding(top = with(density) { stripHeight.toDp() })
-                .then(if (layout.sideTools) Modifier.padding(end = 80.dp) else Modifier),
+                .then(if (layout.sideTools) Modifier.padding(end = 80.dp) else Modifier)
+                .then(if (dockSelection) Modifier.fillMaxWidth() else Modifier),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(gap),
         ) {
             val trayWidth = Modifier.widthIn(max = TRAY_WIDTH.dp).fillMaxWidth()
             // Measured after the tools below it, a card gets the height they leave.
-            val cardSize = trayWidth.weight(1f, fill = false)
+            val cardSize = if (dockSelection) {
+                Modifier.align(Alignment.End).widthIn(max = dockWidth).fillMaxWidth().weight(1f, fill = false)
+            } else trayWidth.weight(1f, fill = false)
             val wv = worldView.value
             CompositionLocalProvider(LocalSheets provides sheets, LocalBuyListHeight provides listHeight, LocalPrices provides wv?.prices, LocalEnergy provides (wv?.energy == true), LocalNetwork provides networkView.value) {
             when (val sel = selected) {
