@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.rm.interchange.res.*
@@ -57,9 +55,7 @@ fun ContractsWindow(runner: GameThread, world: World, onGo: (Float, Float) -> Un
     val c = LocalColors.current
     val me = LocalCompany.current
     val months = stringArrayResource(Res.array.months)
-    val view by produceState(runner.view, runner) {
-        while (true) withFrameNanos { value = runner.view }
-    }
+    val view by gameView(runner)
     val views = view?.contracts.orEmpty()
     val offers = views.filter { it.status == Contract.OFFERED }
     val mine = views.filter { it.status == Contract.RUNNING }

@@ -9,7 +9,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,9 +61,7 @@ fun UpgradeLine(roster: Roster, upgradeTo: Int, why: Int, service: Boolean) {
 /** Autorenew and upgrade settings, then the rules of each kind. */
 @Composable
 fun UpgradesWindow(runner: GameThread, onClose: () -> Unit) {
-    val view by produceState(runner.view, runner) {
-        while (true) androidx.compose.runtime.withFrameNanos { value = runner.view }
-    }
+    val view by gameView(runner)
     val v = view ?: return
     val co = v.company ?: return
     val me = LocalCompany.current

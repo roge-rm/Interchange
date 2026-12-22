@@ -14,7 +14,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -101,9 +100,7 @@ fun ServiceLine(view: WorldView, serviceId: Int, late: Int) {
 /** Every service the company has. A tap opens it with [onOpen] (the service's id). */
 @Composable
 fun ServicesWindow(runner: GameThread, onOpen: (Int) -> Unit, onValues: () -> Unit, onClose: () -> Unit) {
-    val view by produceState(runner.view, runner) {
-        while (true) androidx.compose.runtime.withFrameNanos { value = runner.view }
-    }
+    val view by gameView(runner)
     val v = view ?: return
     val c = LocalColors.current
     Window(
@@ -136,9 +133,7 @@ fun ServicesWindow(runner: GameThread, onOpen: (Int) -> Unit, onValues: () -> Un
  */
 @Composable
 fun ServiceWindow(runner: GameThread, id: Int, onVehicle: (ShowVehicle) -> Unit, onClose: () -> Unit) {
-    val view by produceState(runner.view, runner) {
-        while (true) androidx.compose.runtime.withFrameNanos { value = runner.view }
-    }
+    val view by gameView(runner)
     val v = view ?: return
     val s = v.services.firstOrNull { it.id == id }
     // A sold last vehicle takes the service with it.

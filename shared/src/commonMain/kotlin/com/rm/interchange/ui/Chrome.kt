@@ -442,9 +442,9 @@ fun ActionButton(label: String, enabled: Boolean = true, strong: Boolean = false
 @Composable
 fun Card(title: String, onClose: () -> Unit, modifier: Modifier = Modifier, scrolls: Boolean = true, content: @Composable () -> Unit) {
     val c = LocalColors.current
-    ChromeBox(modifier.rightClick(onClose)) {
+    ChromeBox(modifier.cardFrame(onClose)) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.dragsFrame(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, color = c.text, style = KitType.CardTitle, modifier = Modifier.weight(1f), maxLines = 1)
                 SquareButton(Glyph.Remove, stringResource(Res.string.close), 28.dp, keys = arrayOf(KeyAction.Close), onClick = onClose)
             }

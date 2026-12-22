@@ -7,7 +7,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -119,9 +118,7 @@ fun CondEditor(view: WorldView, o: Int, count: Int, change: (Int) -> Unit) {
 /** The company's eight values for conditional orders: each with a name and a stepper. */
 @Composable
 fun ValuesWindow(runner: GameThread, onClose: () -> Unit) {
-    val view by produceState(runner.view, runner) {
-        while (true) androidx.compose.runtime.withFrameNanos { value = runner.view }
-    }
+    val view by gameView(runner)
     val v = view ?: return
     val me = LocalCompany.current
     val c = LocalColors.current

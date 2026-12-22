@@ -95,7 +95,7 @@ internal suspend fun <T> mapRead(runner: GameThread, read: (World) -> T): T = su
 
 /** A square north-up map with compact controls in either orientation. */
 @Composable
-internal fun OverviewWindow(runner: GameThread, view: View, viewport: Size, options: OverviewOptions, roster: Roster, onVehicle: (Int, Int) -> Unit, onClose: () -> Unit) {
+internal fun OverviewWindow(runner: GameThread, view: View, viewport: Size, options: OverviewOptions, roster: Roster, onVehicle: (Int, Int) -> Unit, onGo: (Float, Float) -> Unit, onClose: () -> Unit) {
     val c = LocalColors.current
     var image by options.image
     val traffic = remember(runner) { mutableStateOf<List<OverviewVehicle>>(emptyList()) }
@@ -290,19 +290,19 @@ internal fun OverviewWindow(runner: GameThread, view: View, viewport: Size, opti
             }
         }
     }
-    if (showHelp) MapControlsHelp { showHelp = false }
+    if (showHelp) SubFrame("MapHelp") { MapControlsHelp { showHelp = false } }
     val shownNetwork = network.value
     val shownLink = openLink?.let { (company, from, to) -> shownNetwork?.links?.firstOrNull { it.owner == company && it.from == from && it.to == to } }
     // A link gone since it was tapped closes its window once the links are there without it.
     LaunchedEffect(openLink, shownNetwork) { if (openLink != null && shownNetwork != null && shownLink == null) openLink = null }
-    if (shownNetwork != null && shownLink != null) LinkWindow(shownNetwork, roster, shownLink, onVehicle) { openLink = null }
+    if (shownNetwork != null && shownLink != null) SubFrame("Link") { LinkWindow(shownNetwork, roster, shownLink, onVehicle) { openLink = null } }
     val shownPair = openPair?.let { (a, b) -> shownNetwork?.demand?.firstOrNull { it.townA == a && it.townB == b } }
     LaunchedEffect(openPair, shownNetwork) { if (openPair != null && shownNetwork != null && shownPair == null) openPair = null }
-    if (shownNetwork != null && shownPair != null) DemandWindow(shownNetwork, shownPair) { openPair = null }
+    if (shownNetwork != null && shownPair != null) SubFrame("Demand") { DemandWindow(shownNetwork, shownPair) { openPair = null } }
     current?.data?.industries?.firstOrNull { it.place.id == selectedIndustry }?.let { industry ->
         val info = industry.info
         val slot = if (filter < 0) OVERVIEW_ALL else filter
-        Window(industry.name(lang), { selectedIndustry = -1 }, Glyph.Factory) {
+        SubFrame("MapIndustry") { Window(industry.name(lang), { selectedIndustry = -1 }, Glyph.Factory) {
             PictureRow(industry.kind.name(lang), picture = { IndustryPicture(industry.kind, it) })
             Head(stringResource(Res.string.head_made), Glyph.Up)
             for (cg in 0 until Cargo.MAX) if (industry.kind.outputs and (1 shl cg) != 0) {
@@ -318,10 +318,8 @@ internal fun OverviewWindow(runner: GameThread, view: View, viewport: Size, opti
             for (cg in 0 until Cargo.MAX) if (industry.kind.outputs and (1 shl cg) != 0) CargoRow(cg, Numbers.grouped(info.waiting[slot][cg].toLong()))
             InfoRow(stringResource(Res.string.map_coverage), "${info.coverage[slot]}%", Glyph.Station)
             BigButton(stringResource(Res.string.map_go_to), primary = true, glyph = Glyph.Inspect) {
-                view.focusX = industry.place.x
-                view.focusY = industry.place.y
-                onClose()
+                onGo(industry.place.x, industry.place.y)
             }
-        }
+        } }
     }
 }

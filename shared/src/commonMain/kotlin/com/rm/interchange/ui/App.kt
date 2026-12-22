@@ -241,18 +241,14 @@ private fun soundBusGains(sound: Int, world: Int, tools: Int, music: Int): Float
 /** Where the app is: one of its screens, or playing. */
 private enum class Screen { Title, NewGame, Playing }
 
-/** A window open over the screen. */
 /**
  * The game screen's camera, [shown], and one to [carry] over to the next game screen when the same game comes back,
- * after joining again or being sent the world again. [rejoined] keeps the service window open over a rejoin.
+ * after joining again or being sent the world again.
  */
 private class KeptView {
     var shown: View? = null
     var carry: View? = null
-    var rejoined = false
 }
-
-private enum class Win { Menu, Load, Settings, Packs, Overlays, Map, Finances, Vehicles, Services, Upgrades, Industries, Contracts, Values, Companies, Insignia, Town, Subsidies, Goals, Chronicle, Multiplayer, Players, Chat, Scenarios, Campaign, Scenario, SaveScenario, SaveName, Intro, Outcome }
 
 /** A game being autosaved before it's left: [go] once it's written, [stay] if it can't be and the player stays. */
 private class Leaving(val go: () -> Unit, val stay: () -> Unit, val resume: () -> Unit) {
@@ -279,14 +275,15 @@ private fun Root(settings: Settings) {
     val scope = rememberCoroutineScope()
     val sheets = remember(scope) { Sheets(scope) }
     var screen by remember { mutableStateOf(Screen.Title) }
-    var window by remember { mutableStateOf<Win?>(null) }
-    var town by remember { mutableIntStateOf(-1) }
+    val desktop = desktopUi()
+    // The windows and cards open, and what the game screen lends them while it shows.
+    val windows = remember { OpenWindows(desktop, settings.places) { settings.save() } }
+    LaunchedEffect(desktop) { windows.use(desktop) }
+    val cards = remember { mutableStateOf<GameCards?>(null) }
     // A world point for the map to go to, set from a window and taken by the game screen.
     val goTo = remember { mutableStateOf<Pair<Float, Float>?>(null) }
     // A vehicle the list asked the map to open.
     val showVehicle = remember { mutableStateOf<ShowVehicle?>(null) }
-    // The id of the service whose window is open.
-    val openService = remember { mutableStateOf<Int?>(null) }
     // The game screen's camera, and the one to carry over to the next game screen when the same game comes back.
     val kept = remember { KeptView() }
     val copyPick = remember { mutableStateOf<CopyPick?>(null) }
@@ -299,11 +296,6 @@ private fun Root(settings: Settings) {
     var saveFailed by remember { mutableStateOf(false) }
     // Saving was asked for by its key, so it goes back to the game rather than the menu.
     var savingByKey by remember { mutableStateOf(false) }
-    // A game loaded or quit takes its service window with it.
-    LaunchedEffect(runner) {
-        if (!kept.rejoined) openService.value = null
-        kept.rejoined = false
-    }
     // The game opened to players on the network, while it is; and whether it's being opened, or why it couldn't be.
     var host by remember { mutableStateOf<Host?>(null) }
     var opening by remember { mutableStateOf(false) }
@@ -441,7 +433,7 @@ private fun Root(settings: Settings) {
 
     /** Where a player who doesn't leave after all goes back to. */
     fun stayHere() {
-        window = null
+        windows.closeModal()
         if (runner != null) screen = Screen.Playing
     }
 
@@ -526,23 +518,20 @@ private fun Root(settings: Settings) {
         goalDraft = null
         picking = null
         screen = Screen.Playing
-        window = if (intro) Win.Intro else null
+        windows.clear()
+        if (intro) windows.open(Win.Intro)
     }
 
     /**
      * Follows a game joined on the network, playing the company it gave us, with no autosaves. Joined [again] after
-     * the connection dropped, the camera and the open window stay as they were, if what the window shows is still there.
+     * the connection dropped, the camera and what's open stay as they were; a window whose subject is gone closes itself.
      */
     fun joined(remote: Remote, world: World, again: Boolean = false) = leave(stay = { remote.leave(); stayHere() }) {
-        val keepWindow = window
         val view = kept.shown
         stopGame()
         settings.rejoin = LastGame(remote.host, remote.port, if (remote.company >= 0) remote.company else Message.SPECTATE, remote.server)
         settings.save()
-        if (again) {
-            kept.carry = view
-            kept.rejoined = true
-        }
+        if (again) kept.carry = view else windows.clear()
         editing = false
         testing = null
         val r = GameThread({ world }, remote)
@@ -554,7 +543,6 @@ private fun Root(settings: Settings) {
         runner = r
         lost = false
         screen = Screen.Playing
-        window = if (again && !(keepWindow == Win.Town && world.towns.getOrNull(town) == null)) keepWindow else null
     }
 
     /** Joins again where [remote] was, now its connection has dropped. */
@@ -661,7 +649,7 @@ private fun Root(settings: Settings) {
     }
     /** A key for one of the menu's windows, or to save; false where it can't be done. */
     fun windowKey(action: KeyAction): Boolean {
-        window = when (action) {
+        windows.open(when (action) {
             KeyAction.Vehicles -> Win.Vehicles
             KeyAction.Industries -> Win.Industries
             KeyAction.Companies -> Win.Companies
@@ -676,13 +664,14 @@ private fun Root(settings: Settings) {
                 }
             }
             else -> return false
-        }
+        })
         saved = false
         return true
     }
 
     var readChat by remember { mutableStateOf<ChatLine?>(null) }
-    LaunchedEffect(window, lastChat) { if (window == Win.Chat) readChat = lastChat }
+    val chatting = windows.isOpen(Win.Chat)
+    LaunchedEffect(chatting, lastChat) { if (chatting) readChat = lastChat }
     val inMultiplayer = host != null || runner?.remote != null
 
     /** Reads a save off the main thread, with the packs it needs, and plays it, or says why it can't. */
@@ -725,7 +714,7 @@ private fun Root(settings: Settings) {
             world.onSuccess { w -> scenarioError = null; play({ w }, editor = edit, test = test, intro = !edit) }.onFailure {
                 scenarioError = if (it is MapTooBig) it.message else if (it is MissingPacks) needsPacks.replace("%s", it.packs.joinToString { p -> "${p.id} ${p.version}" })
                 else cantOpenScenario.replace("%s", it.message ?: "")
-                if (screen == Screen.Title) window = Win.Scenarios
+                if (screen == Screen.Title) windows.open(Win.Scenarios)
             }
         }
     }
@@ -758,7 +747,7 @@ private fun Root(settings: Settings) {
         stopGame()
         editing = false
         testing = null
-        window = null
+        windows.clear()
         screen = Screen.Title
         saves = SavedGames.list()
     }
@@ -772,7 +761,7 @@ private fun Root(settings: Settings) {
             val w = r.game?.world ?: continue
             val o = w.scenario?.outcome ?: continue
             if (last == Scenario.OPEN && o != Scenario.OPEN && !w.editor) {
-                window = Win.Outcome
+                windows.open(Win.Outcome)
                 // A campaign chapter won in your own game opens the next.
                 val chapter = w.scenario?.chapter.orEmpty()
                 if (o == Scenario.WON && testing == null && r.remote == null && Campaign.chapter(chapter) != null && chapter !in settings.chaptersWon) {
@@ -794,11 +783,11 @@ private fun Root(settings: Settings) {
                 val d = goalDraft
                 if (w != null && d != null && pickInto(w, d, slot, i)) {
                     picking = null
-                    window = Win.Goals
+                    windows.open(Win.Goals)
                     true
                 } else false
             },
-            { picking = null; window = Win.Goals },
+            { picking = null; windows.open(Win.Goals) },
         )
     }
 
@@ -822,17 +811,17 @@ private fun Root(settings: Settings) {
         }
     }
 
-    CompositionLocalProvider(LocalCompany provides (runner?.company ?: 0), LocalOpenService provides { openService.value = it }, LocalCargo provides (runner?.game?.world?.let { w -> remember(w.roster, w.cargoCount) { cargoInPlay(w) } } ?: CargoTable.BASE)) { Box(Modifier.fillMaxSize().gameKeys()) {
+    CompositionLocalProvider(LocalCompany provides (runner?.company ?: 0), LocalOpenService provides { windows.open(ServicePane(it)) }, LocalCargo provides (runner?.game?.world?.let { w -> remember(w.roster, w.cargoCount) { cargoInPlay(w) } } ?: CargoTable.BASE)) { Box(Modifier.fillMaxSize().gameKeys()) {
         when (screen) {
             Screen.Title -> TitleScreen(
                 continueLine = saves.firstOrNull()?.let { date(it.day, it.startYear) + " · " + saveLine(it) },
                 onContinue = { saves.firstOrNull()?.let { load(it) } },
                 onNew = { editorNew = false; screen = Screen.NewGame },
-                onLoad = { saves = SavedGames.list(); window = Win.Load },
-                onScenarios = { scenarios = SavedScenarios.list(); editorKept = SavedScenarios.editorKept(); scenarioError = null; window = Win.Scenarios },
-                onMultiplayer = { window = Win.Multiplayer },
-                onPacks = { packMessage = null; window = Win.Packs },
-                onSettings = { window = Win.Settings },
+                onLoad = { saves = SavedGames.list(); windows.open(Win.Load) },
+                onScenarios = { scenarios = SavedScenarios.list(); editorKept = SavedScenarios.editorKept(); scenarioError = null; windows.open(Win.Scenarios) },
+                onMultiplayer = { windows.open(Win.Multiplayer) },
+                onPacks = { packMessage = null; windows.open(Win.Packs) },
+                onSettings = { windows.open(Win.Settings) },
                 onQuit = Lifecycle.window?.let { it::quit },
             )
             Screen.NewGame -> NewGameScreen(
@@ -848,7 +837,7 @@ private fun Root(settings: Settings) {
                 // Back to the game it was opened from, if there is one, or to the scenarios it came from.
                 onBack = {
                     screen = if (runner != null) Screen.Playing else Screen.Title
-                    if (runner == null && editorNew) window = Win.Scenarios
+                    if (runner == null && editorNew) windows.open(Win.Scenarios)
                 },
                 editor = editorNew,
             )
@@ -858,20 +847,23 @@ private fun Root(settings: Settings) {
                 if (r == null) {
                     Box(Modifier.fillMaxSize().background(LocalColors.current.page))
                 } else {
-                    Playing(r, s, settings, kept, pick, copyPick, onMenu = { saved = false; window = Win.Menu }, onOverlays = { window = Win.Overlays }, onFinances = { window = Win.Finances }, onTown = { town = it; window = Win.Town }, goTo = goTo, showVehicle = showVehicle,
+                    Playing(r, s, settings, kept, windows, cards, pick, copyPick, onMenu = { saved = false; windows.open(Win.Menu) }, goTo = goTo, showVehicle = showVehicle,
                         onWindowKey = ::windowKey,
-                        onMap = { window = Win.Map }, overview = window == Win.Map, townOpen = window == Win.Town, onCloseOverview = { window = null },
-                        onChat = if (inMultiplayer) ({ window = Win.Chat }) else null, chatUnread = lastChat != null && lastChat !== readChat)
+                        onChat = if (inMultiplayer) ({ windows.open(Win.Chat) }) else null, chatUnread = lastChat != null && lastChat !== readChat)
                 }
             }
         }
-        when (window) {
+        WindowHost(windows, runner, screen == Screen.Playing) { pane ->
+        val close = { windows.close(pane) }
+        // To the place on the map, which a phone's window covers.
+        val go = { x: Float, y: Float -> goTo.value = x to y; windows.giveWay(pane) }
+        when (pane) {
             Win.Menu -> if (editing) EditorMenuWindow(
                 saved,
-                onMap = { window = Win.Map },
-                onScenario = { window = Win.Scenario },
-                onGoals = { window = Win.Goals },
-                onSave = { window = Win.SaveScenario },
+                onMap = { windows.open(Win.Map) },
+                onScenario = { windows.open(Win.Scenario) },
+                onGoals = { windows.open(Win.Goals) },
+                onSave = { windows.open(Win.SaveScenario) },
                 onTest = {
                     runner?.onGameThread { g ->
                         val bytes = Scenarios.export(g.world)
@@ -879,31 +871,31 @@ private fun Root(settings: Settings) {
                         scope.launch { openScenario({ bytes }, edit = false, test = bytes) }
                     }
                 },
-                onSettings = { window = Win.Settings },
+                onSettings = { windows.open(Win.Settings) },
                 onTitle = { toTitle() },
                 onQuit = Lifecycle.window?.let { it::quit },
-                onClose = { window = null },
+                onClose = close,
             ) else MenuWindow(
                 saved,
                 canSave = runner?.remote == null && testing == null,
                 onEditor = testing?.let { bytes -> { openScenario({ bytes }, edit = true) } },
-                onSave = { saves = SavedGames.list(); saveFailed = false; savingByKey = false; window = Win.SaveName },
-                onLoad = { saves = SavedGames.list(); window = Win.Load },
-                onNew = { window = null; editorNew = false; screen = Screen.NewGame },
-                onPlayers = if (LanDiscovery.available || runner?.remote != null) ({ hostProblem = null; window = Win.Players }) else null,
-                onSettings = { window = Win.Settings },
-                onMap = { window = Win.Map },
-                onFinances = { window = Win.Finances },
-                onVehicles = { window = Win.Vehicles },
-                onIndustries = { window = Win.Industries },
-                onCompanies = { window = Win.Companies },
-                onSubsidies = { window = Win.Subsidies },
-                onGoals = { window = Win.Goals },
-                onContracts = if (runner?.game?.world?.contractsOn == true) ({ window = Win.Contracts }) else null,
-                onChronicle = { window = Win.Chronicle },
+                onSave = { saves = SavedGames.list(); saveFailed = false; savingByKey = false; windows.open(Win.SaveName) },
+                onLoad = { saves = SavedGames.list(); windows.open(Win.Load) },
+                onNew = { close(); editorNew = false; screen = Screen.NewGame },
+                onPlayers = if (LanDiscovery.available || runner?.remote != null) ({ hostProblem = null; windows.open(Win.Players) }) else null,
+                onSettings = { windows.open(Win.Settings) },
+                onMap = { windows.open(Win.Map) },
+                onFinances = { windows.open(Win.Finances) },
+                onVehicles = { windows.open(Win.Vehicles) },
+                onIndustries = { windows.open(Win.Industries) },
+                onCompanies = { windows.open(Win.Companies) },
+                onSubsidies = { windows.open(Win.Subsidies) },
+                onGoals = { windows.open(Win.Goals) },
+                onContracts = if (runner?.game?.world?.contractsOn == true) ({ windows.open(Win.Contracts) }) else null,
+                onChronicle = { windows.open(Win.Chronicle) },
                 onTitle = { toTitle() },
                 onQuit = Lifecycle.window?.let { it::quit },
-                onClose = { window = null },
+                onClose = close,
             )
             Win.SaveName -> runner?.let { r ->
                 r.game?.world?.let { w ->
@@ -914,20 +906,20 @@ private fun Root(settings: Settings) {
                                 if (written) {
                                     saves = SavedGames.list()
                                     saved = true
-                                    window = if (savingByKey) null else Win.Menu
+                                    if (savingByKey) close() else windows.open(Win.Menu)
                                 } else saveFailed = true
                             }
                         }
-                    }) { window = if (savingByKey) null else Win.Menu }
+                    }) { if (savingByKey) close() else windows.open(Win.Menu) }
                 }
             }
             Win.Load -> LoadWindow(
                 saves, loadError, onLoad = { load(it) },
                 onRename = { entry, title -> SavedGames.rename(entry.name, title); saves = SavedGames.list() },
                 onDelete = { SavedGames.delete(it.name); saves = SavedGames.list() },
-                onClose = { loadError = null; window = null },
+                onClose = { loadError = null; close() },
             )
-            Win.Settings -> SettingsWindow(settings) { window = null }
+            Win.Settings -> SettingsWindow(settings, close)
             // The map's sheets, for industries a pack builds from base parts.
             Win.Packs -> CompositionLocalProvider(LocalSheets provides sheets) {
                 PacksWindow(
@@ -940,62 +932,62 @@ private fun Root(settings: Settings) {
                             readPacks()
                         }
                     },
-                    onClose = { window = null },
+                    onClose = close,
                 )
             }
-            Win.Map -> Unit
-            Win.Overlays -> OverlaysWindow(settings) { window = null }
-            Win.Finances -> runner?.let { r -> FinanceWindow(r) { window = null } }
+            Win.Map -> cards.value?.let { OverviewPane(it, close) }
+            Win.Overlays -> OverlaysWindow(settings, close)
+            Win.Finances -> runner?.let { r -> FinanceWindow(r, close) }
             Win.Vehicles -> runner?.let { r -> VehiclesWindow(r, { vehicle ->
                 val copying = copyPick.value
                 if (copying == null) {
                     showVehicle.value = vehicle
-                    window = null
+                    windows.giveWay(pane)
                 } else if (vehicle.kind == copying.kind && r.view?.canCopy(r.company, vehicle.kind, vehicle.id) == true) {
                     r.request(Command.CopyVehicle(r.company, copying.kind, vehicle.id, copying.depot, copying.count))
                     copyPick.value = null
-                    window = null
+                    windows.giveWay(pane)
                 }
-            }, { window = Win.Services }, { window = Win.Upgrades }) { window = null } }
-            Win.Services -> runner?.let { r -> ServicesWindow(r, { openService.value = it; window = null }, { window = Win.Values }) { window = Win.Vehicles } }
-            Win.Upgrades -> runner?.let { r -> UpgradesWindow(r) { window = Win.Vehicles } }
-            Win.Values -> runner?.let { r -> ValuesWindow(r) { window = Win.Services } }
+            }, { windows.open(Win.Services) }, { windows.open(Win.Upgrades) }, close) }
+            Win.Services -> runner?.let { r -> ServicesWindow(r, { windows.open(ServicePane(it)) }, { windows.open(Win.Values) }) { windows.back(pane, Win.Vehicles) } }
+            Win.Upgrades -> runner?.let { r -> UpgradesWindow(r) { windows.back(pane, Win.Vehicles) } }
+            Win.Values -> runner?.let { r -> ValuesWindow(r) { windows.back(pane, Win.Services) } }
             Win.Industries -> runner?.game?.world?.let { w ->
                 // The map's sheets, for the pictures of each kind.
                 CompositionLocalProvider(LocalSheets provides sheets) {
-                    IndustriesWindow(w, { x, y -> goTo.value = x to y; window = null }, { runner?.request(it) }) { window = null }
+                    IndustriesWindow(w, go, { runner?.request(it) }, close)
                 }
             }
-            Win.Companies -> runner?.game?.world?.let { w -> CompaniesWindow(w, { x, y -> goTo.value = x to y; window = null }, { runner?.request(it) }, { window = Win.Insignia }) { window = null } }
+            Win.Companies -> runner?.let { r -> r.game?.world?.let { w -> CompaniesWindow(r, w, go, { r.request(it) }, { windows.open(Win.Insignia) }, close) } }
             Win.Insignia -> runner?.game?.world?.let { w ->
                 val own = w.companies.getOrNull(LocalCompany.current)?.takeIf { !it.gone }
-                if (own != null) InsigniaWindow(own, { runner?.request(it) }) { window = Win.Companies }
-                else LaunchedEffect(Unit) { window = null }
+                if (own != null) InsigniaWindow(own, { runner?.request(it) }) { windows.back(pane, Win.Companies) }
+                else Gone(windows, pane)
             }
-            Win.Chronicle -> runner?.game?.world?.let { w -> ChronicleWindow(w, { x, y -> goTo.value = x to y; window = null }) { window = null } }
-            Win.Subsidies -> runner?.game?.world?.let { w -> SubsidiesWindow(w, { x, y -> goTo.value = x to y; window = null }) { window = null } }
-            Win.Contracts -> runner?.let { r -> r.game?.world?.let { w -> ContractsWindow(r, w, { x, y -> goTo.value = x to y; window = null }, { runner?.request(it) }) { window = null } } }
+            Win.Chronicle -> runner?.game?.world?.let { w -> ChronicleWindow(w, go, close) }
+            Win.Subsidies -> runner?.game?.world?.let { w -> SubsidiesWindow(w, go, close) }
+            Win.Contracts -> runner?.let { r -> r.game?.world?.let { w -> ContractsWindow(r, w, go, { runner?.request(it) }, close) } }
             Win.Goals -> runner?.game?.world?.let { w ->
                 if (editing) CompositionLocalProvider(LocalSheets provides sheets) {
-                    EditorGoalsWindow(w, goalDraft, { goalDraft = it }, { slot -> picking = slot; window = null }, { runner?.request(it) }) { window = null }
+                    EditorGoalsWindow(w, goalDraft, { goalDraft = it }, { slot -> picking = slot; windows.giveWay(pane) }, { runner?.request(it) }) { picking = null; close() }
                 }
-                else GoalsWindow(w, { x, y -> goTo.value = x to y; window = null }) { window = null }
+                else GoalsWindow(w, go, close)
             }
             Win.Scenarios -> ScenariosWindow(
                 scenarios, scenarioError,
                 onContinue = if (editorKept) ({ openScenario(SavedScenarios::readEditor, edit = true) }) else null,
-                onCampaign = { scenarioError = null; window = Win.Campaign },
-                onNew = { window = null; editorNew = true; screen = Screen.NewGame },
+                onCampaign = { scenarioError = null; windows.open(Win.Campaign) },
+                onNew = { close(); editorNew = true; screen = Screen.NewGame },
                 onPlay = { e -> openScenario({ SavedScenarios.read(e) }, edit = false) },
                 onEdit = { e -> openScenario({ SavedScenarios.read(e) }, edit = true) },
                 onDelete = { e -> SavedScenarios.delete(e.name); scenarios = SavedScenarios.list() },
-                onClose = { scenarioError = null; window = null },
+                onClose = { scenarioError = null; close() },
             )
-            Win.Campaign -> CampaignWindow(settings.chaptersWon, scenarioError, ::playChapter) { scenarioError = null; window = Win.Scenarios }
-            Win.Scenario -> runner?.game?.world?.let { w -> ScenarioWindow(w, { runner?.request(it) }) { window = Win.Menu } }
+            Win.Campaign -> CampaignWindow(settings.chaptersWon, scenarioError, ::playChapter) { scenarioError = null; windows.open(Win.Scenarios) }
+            Win.Scenario -> runner?.game?.world?.let { w -> ScenarioWindow(w, { runner?.request(it) }) { windows.open(Win.Menu) } }
             Win.SaveScenario -> runner?.let { r ->
                 r.game?.world?.let { w ->
-                    SaveScenarioWindow(w, { name -> SavedScenarios.save(r, name) { scope.launch { saved = true; window = Win.Menu } } }) { window = Win.Menu }
+                    SaveScenarioWindow(w, { name -> SavedScenarios.save(r, name) { scope.launch { saved = true; windows.open(Win.Menu) } } }) { windows.open(Win.Menu) }
                 }
             }
             Win.Intro -> runner?.let { r ->
@@ -1006,16 +998,17 @@ private fun Root(settings: Settings) {
                 // The world may still be being made.
                 val w by androidx.compose.runtime.produceState(r.game?.world, r) { while (value == null) { delay(50); value = r.game?.world } }
                 w?.let {
-                    if (it.scenario != null) IntroWindow(it) { r.paused = false; window = null }
-                    else LaunchedEffect(Unit) { r.paused = false; window = null }
+                    if (it.scenario != null) IntroWindow(it) { r.paused = false; close() }
+                    else LaunchedEffect(Unit) { r.paused = false; close() }
                 }
             }
-            Win.Outcome -> runner?.game?.world?.let { w -> OutcomeWindow(w, { window = null }, { toTitle() }) }
-            Win.Town -> runner?.game?.world?.let { w -> w.towns.getOrNull(town)?.let { t ->
+            Win.Outcome -> runner?.game?.world?.let { w -> OutcomeWindow(w, close, { toTitle() }) }
+            is TownPane -> runner?.game?.world?.let { w -> val t = w.towns.getOrNull(pane.id); if (t == null) Gone(windows, pane) else {
                 val net = remember(runner) { mutableStateOf(runner?.networkView) }
                 LaunchedEffect(runner) { while (true) { net.value = runner?.networkView; delay(500) } }
-                TownWindow(w, t, net.value, { runner?.request(it) }) { window = null } } }
-            Win.Multiplayer -> MultiplayerWindow(settings, ::joined) { window = null }
+                TownWindow(w, t, net.value, { runner?.request(it) }, close) } }
+            is ServicePane -> runner?.let { r -> ServiceWindow(r, pane.id, { showVehicle.value = it; windows.giveWay(pane) }, close) }
+            Win.Multiplayer -> MultiplayerWindow(settings, ::joined, close)
             Win.Players -> runner?.let { r ->
                 PlayersWindow(
                     r, host, settings, opening, hostProblem,
@@ -1025,22 +1018,20 @@ private fun Root(settings: Settings) {
                     },
                     onLeave = {
                         stopGame()
-                        window = null
+                        windows.clear()
                         screen = Screen.Title
                     },
-                    onClose = { window = null },
+                    onClose = close,
                 )
             }
             Win.Chat -> {
                 val h = host
                 val remote = runner?.remote
-                if (h != null) ChatWindow({ h.chat }, h::say) { window = null }
-                else if (remote != null) ChatWindow({ remote.chat }, { remote.say(it) }) { window = null }
+                if (h != null) ChatWindow({ h.chat }, h::say, close)
+                else if (remote != null) ChatWindow({ remote.chat }, { remote.say(it) }, close)
             }
-            null -> {}
+            is Selection -> cards.value?.let { on -> on.feed?.let { SelectionCard(on, pane, it, Modifier) } }
         }
-        if (screen == Screen.Playing) openService.value?.let { id ->
-            runner?.let { r -> ServiceWindow(r, id, { showVehicle.value = it; openService.value = null; window = null }) { openService.value = null } }
         }
         // Over the game only: a new game being set up stays, and the window waits for the game to come back.
         if ((lost || reconnect != null) && screen == Screen.Playing) LostWindow(reconnectState, onTryAgain = {
@@ -1049,7 +1040,7 @@ private fun Root(settings: Settings) {
         }) {
             lost = false
             stopGame()
-            window = null
+            windows.clear()
             screen = Screen.Title
         }
         leaving?.let { l ->
@@ -1067,7 +1058,7 @@ private fun Root(settings: Settings) {
 
 /** A game being played: waits for the world to be made, then shows it. */
 @Composable
-private fun Playing(runner: GameThread, sheets: Sheets, settings: Settings, kept: KeptView, pick: MapPick?, copyPick: MutableState<CopyPick?>, onMenu: () -> Unit, onOverlays: () -> Unit, onFinances: () -> Unit, onTown: (Int) -> Unit, goTo: MutableState<Pair<Float, Float>?>, showVehicle: MutableState<ShowVehicle?>, onChat: (() -> Unit)?, chatUnread: Boolean, onMap: () -> Unit, overview: Boolean, townOpen: Boolean, onCloseOverview: () -> Unit, onWindowKey: (KeyAction) -> Boolean) {
+private fun Playing(runner: GameThread, sheets: Sheets, settings: Settings, kept: KeptView, windows: OpenWindows, lent: MutableState<GameCards?>, pick: MapPick?, copyPick: MutableState<CopyPick?>, onMenu: () -> Unit, goTo: MutableState<Pair<Float, Float>?>, showVehicle: MutableState<ShowVehicle?>, onChat: (() -> Unit)?, chatUnread: Boolean, onWindowKey: (KeyAction) -> Boolean) {
     var world by remember(runner) { mutableStateOf<World?>(null) }
     // Picks up the world once it's made, or when a server sends it again.
     LaunchedEffect(runner) {
@@ -1086,11 +1077,11 @@ private fun Playing(runner: GameThread, sheets: Sheets, settings: Settings, kept
         Box(Modifier.fillMaxSize().background(LocalColors.current.page))
         return
     }
-    key(runner, w) { CompositionLocalProvider(LocalCargo provides remember(w.roster, w.cargoCount) { cargoInPlay(w) }) { GameScreen(runner, w, sheets, settings, kept, pick, copyPick, onMenu, onOverlays, onFinances, onTown, goTo, showVehicle, onChat, chatUnread, onMap, overview, townOpen, onCloseOverview, onWindowKey) } }
+    key(runner, w) { CompositionLocalProvider(LocalCargo provides remember(w.roster, w.cargoCount) { cargoInPlay(w) }) { GameScreen(runner, w, sheets, settings, kept, windows, lent, pick, copyPick, onMenu, goTo, showVehicle, onChat, chatUnread, onWindowKey) } }
 }
 
 @Composable
-private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, settings: Settings, kept: KeptView, pick: MapPick?, copyPick: MutableState<CopyPick?>, onMenu: () -> Unit, onOverlays: () -> Unit, onFinances: () -> Unit, onTown: (Int) -> Unit, goTo: MutableState<Pair<Float, Float>?>, showVehicle: MutableState<ShowVehicle?>, onChat: (() -> Unit)?, chatUnread: Boolean, onMap: () -> Unit, overview: Boolean, townOpen: Boolean, onCloseOverview: () -> Unit, onWindowKey: (KeyAction) -> Boolean) {
+private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, settings: Settings, kept: KeptView, windows: OpenWindows, lent: MutableState<GameCards?>, pick: MapPick?, copyPick: MutableState<CopyPick?>, onMenu: () -> Unit, goTo: MutableState<Pair<Float, Float>?>, showVehicle: MutableState<ShowVehicle?>, onChat: (() -> Unit)?, chatUnread: Boolean, onWindowKey: (KeyAction) -> Boolean) {
     val me = runner.company
     val c = LocalColors.current
     // The drawings of this game's vehicles: the base pack's come with the app, the others from their packs.
@@ -1132,13 +1123,6 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             overviewOptions.imageAt = at
         }
     }
-    // Going where a window asked to.
-    goTo.value?.let { (x, y) ->
-        view.focusX = x
-        view.focusY = y
-        goTo.value = null
-    }
-
     var paused by remember { mutableStateOf(false) }
     var speed by remember { mutableIntStateOf(0) }
     // What the strip shows, set only when it changes so the screen doesn't compose every frame.
@@ -1194,47 +1178,23 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
     // With picking on, platforms with stations of ours in reach wait here, with those stations' ids and names, for which to join.
     var stationPicking by remember { mutableStateOf(false) }
     var stationHeld by remember { mutableStateOf<Pair<Command.Station, List<Pair<Int, String>>>?>(null) }
-    var selected by remember { mutableStateOf<Selection?>(null) }
-    // The train having stops added by tapping stations, if any.
-    var addingStops by remember { mutableStateOf<Int?>(null) }
-    var addingRoadStops by remember { mutableStateOf<Int?>(null) }
-    // A ship (false) or aircraft (true) having stops added by tapping, and which.
-    var addingCraftStops by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
+    val cards = remember { GameCards(runner, world, view, sheets, windows, copyPick, overviewOptions) }
+    DisposableEffect(cards) {
+        lent.value = cards
+        onDispose { if (lent.value === cards) lent.value = null }
+    }
+    cards.inspect = { tool = Tool.Inspect }
+    // Going where a window asked to.
+    goTo.value?.let { (x, y) ->
+        cards.go(x, y)
+        goTo.value = null
+    }
     // A vehicle the list asked to open: go there and show its card.
-    showVehicle.value?.let { s ->
-        copyPick.value = null
-        view.focusX = s.x
-        view.focusY = s.y
-        addingStops = null
-        addingRoadStops = null
-        addingCraftStops = null
-        selected = when (s.kind) {
-            ShowVehicle.TRAIN -> Selection.Train(s.id)
-            ShowVehicle.ROAD -> Selection.RoadVehicle(s.id)
-            ShowVehicle.SHIP -> Selection.Ship(s.id)
-            else -> Selection.Aircraft(s.id)
-        }
+    showVehicle.value?.let { v ->
+        cards.show(v)
         showVehicle.value = null
     }
-    copyPick.value?.let { copying ->
-        val matches = when (val sel = selected) {
-            is Selection.Depot -> copying.kind == ShowVehicle.TRAIN && copying.depot == sel.id
-            is Selection.Garage -> copying.kind == ShowVehicle.ROAD && copying.depot == sel.id
-            is Selection.Shipyard -> copying.kind == ShowVehicle.SHIP && copying.depot == sel.id
-            is Selection.Airport -> copying.kind == ShowVehicle.AIRCRAFT &&
-                worldView.value?.airports?.any { it.id == sel.id && it.depot == copying.depot } == true
-            else -> false
-        }
-        if (!matches) copyPick.value = null
-    }
-    fun pickCopy(kind: Int, depot: Int, count: Int) {
-        val active = copyPick.value
-        copyPick.value = if (active?.kind == kind && active.depot == depot) null else CopyPick(kind, depot, count)
-        addingStops = null
-        addingRoadStops = null
-        addingCraftStops = null
-        tool = Tool.Inspect
-    }
+    cards.dropClosed(worldView.value)
     var canalPlan by remember { mutableStateOf<Command.Canal?>(null) }
     var clearPlan by remember { mutableStateOf<Command.ClearArea?>(null) }
     var removePlan by remember { mutableStateOf<Command.RemoveArea?>(null) }
@@ -1247,7 +1207,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
     var runwayAlongX by remember { mutableStateOf(true) }
     var roadPlan by remember { mutableStateOf<Command.Road?>(null) }
     var roadSurface by remember { mutableIntStateOf(Surface.entries(Calendar.year(world.startYear, world.day)).last()) }
-    var mapSize by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
+    val mapSize = cards.mapSize
     // Where the mouse rests over the map, read only by the tip so the screen doesn't compose as it moves.
     val hover = remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     // The land around the camera, a few times a second. The shore and the trees are counted again every couple of seconds.
@@ -1408,7 +1368,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         stationHeld = p to near.map { it.id to it.name.ifEmpty { stationNumber.replace("%d", (it.id + 1).toString()) } }
     }
 
-    val input = remember(tool, removing, stationAlongX, stationPicking, addingStops, addingRoadStops, addingCraftStops, signalKind, signalSpacing, bridgeStyle, kind, boring, roadSurface, airportKind, runwayAlongX, trackPiece, townSize, industryKind, industryTurn, pick, copyPick.value) {
+    val input = remember(tool, removing, stationAlongX, stationPicking, cards.adding, signalKind, signalSpacing, bridgeStyle, kind, boring, roadSurface, airportKind, runwayAlongX, trackPiece, townSize, industryKind, industryTurn, pick, copyPick.value) {
         object : MapInput {
             override val builds: Int get() = buildCount[0]
             override fun buildArea(from: Pick, to: Pick): IntArray? {
@@ -1423,7 +1383,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             val editing: Boolean
                 get() = editor && tool in EDITOR_DRAGS
             override val drags: Boolean
-                get() = pick == null && copyPick.value == null && addingStops == null && addingRoadStops == null && addingCraftStops == null && (editing ||
+                get() = pick == null && copyPick.value == null && cards.adding == null && (editing ||
                     tool == Tool.Track || tool == Tool.Wires || tool == Tool.Signals || tool == Tool.PriorityTrack || tool == Tool.PriorityRoad || tool == Tool.Station || tool == Tool.Bridge || tool == Tool.Road || tool == Tool.TramRails || tool == Tool.Canal || tool == Tool.Clear || tool == Tool.Remove || tool == Tool.Level || tool == Tool.Trees)
             override fun tap(at: Pick) {
                 val ground = world.index(at.tileX, at.tileY)
@@ -1454,12 +1414,12 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     }
                 }
                 // Adding stops or looking, a tap on a building's roof means the building, not the land behind it.
-                val picking = addingStops != null || addingRoadStops != null || addingCraftStops != null || tool == Tool.Inspect
+                val picking = cards.adding != null || tool == Tool.Inspect
                 val tile = if (!picking) ground else view.buildingAt(world, at, mapSize.width, mapSize.height) {
                     world.depotTiles.containsKey(it) || world.stationTiles.containsKey(it) || world.stationBuildings.containsKey(it) || world.roadStops.containsKey(it) ||
                         world.docks.containsKey(it) || world.airportTiles.containsKey(it) || world.buoys.containsKey(it)
                 } ?: ground
-                addingStops?.let { id ->
+                (cards.adding as? Selection.Train)?.let { (id) ->
                     // A station, or one of the player's rail depots to go via.
                     val station = world.stationTiles[tile] ?: world.stationBuildings[tile]
                         ?: world.depotTiles[tile]?.takeIf { world.depots.getOrNull(it)?.let { d -> d.owner == me && d.kind == Depots.RAIL } == true }?.let { Order.toDepot(it) }
@@ -1467,7 +1427,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     if (station != null && t != null && t.orders.size < Order.ORDERS_MOST) runner.request(Command.TrainOrder(me, id, Command.TrainOrder.ORDERS, t.orders + station))
                     return
                 }
-                addingRoadStops?.let { id ->
+                (cards.adding as? Selection.RoadVehicle)?.let { (id) ->
                     // A station, or one of the player's garages to go via.
                     val station = world.roadStops[tile] ?: world.stationTiles[tile] ?: world.stationBuildings[tile]
                         ?: world.depotTiles[tile]?.takeIf { world.depots.getOrNull(it)?.let { d -> d.owner == me && d.kind == Depots.ROAD } == true }?.let { Order.toDepot(it) }
@@ -1475,7 +1435,9 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     if (station != null && v != null && v.orders.size < Order.ORDERS_MOST) runner.request(Command.RoadOrder(me, id, Command.TrainOrder.ORDERS, v.orders + station))
                     return
                 }
-                addingCraftStops?.let { (air, id) ->
+                cards.adding?.let { to ->
+                    val air = to is Selection.Aircraft
+                    val id = if (to is Selection.Aircraft) to.id else (to as? Selection.Ship)?.id ?: return
                     val station = if (air) world.airportTiles[tile]?.let { world.airports.getOrNull(it)?.station }
                     else world.docks[tile] ?: world.buoys[tile]
                     if (station != null) {
@@ -1487,7 +1449,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 when (tool) {
                     Tool.Inspect -> {
                         val key = vehicleAt(world, view, moving(runner), at.screenX, at.screenY, mapSize.width, mapSize.height)
-                        selected = when {
+                        cards.open(when {
                             key != NO_VEHICLE && key >= 0 -> Selection.Train(key / 256)
                             key != NO_VEHICLE && VehicleView.craft(key, VehicleView.SHIP) >= 0 -> Selection.Ship(VehicleView.craft(key, VehicleView.SHIP))
                             key != NO_VEHICLE && VehicleView.craft(key, VehicleView.AIRCRAFT) >= 0 -> Selection.Aircraft(VehicleView.craft(key, VehicleView.AIRCRAFT))
@@ -1509,7 +1471,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                                 }
                             }
                             else -> Selection.Tile(at.tileX, at.tileY)
-                        }
+                        }, androidx.compose.ui.geometry.Offset(at.screenX, at.screenY))
                     }
                     Tool.Track -> { runner.request(railFor(at, at)); built() }
                     Tool.Road -> { runner.request(roadLine(me, at, at, roadSurface, removing)); built() }
@@ -1685,7 +1647,10 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         val gap = if (layout.compact) 6.dp else 10.dp
         val compactTools = layout.compact || layout.short || layout.narrow
         val safe = WindowInsets.safeDrawing
-        mapSize = androidx.compose.ui.geometry.Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+        cards.mapSize = androidx.compose.ui.geometry.Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+        cards.density = LocalDensity.current.density
+        cards.listHeight = listHeight
+        val mapSize = cards.mapSize
 
         val mapDescription = stringResource(Res.string.map_description)
         val showPriority = settings.priority || tool == Tool.PriorityTrack || tool == Tool.PriorityRoad
@@ -1720,7 +1685,8 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             loading = remember(c) { LoadingLook(rail = c.textDim, train = c.accent, trim = c.text, text = c.textDim, style = KitType.Dim) },
             onSharp = { mapSharp.value = true },
             onHover = { hover.value = it },
-            clockFrames = !overview,
+            // A phone's full map covers this one.
+            clockFrames = windows.desktop || !windows.isOpen(Win.Map),
             onRightClick = { cancelling[0]() },
             overlays = (if (settings.grid) MapOverlays.GRID else 0) or (if (settings.heights) MapOverlays.HEIGHTS else 0) or
                 (if (settings.snow) MapOverlays.SNOW else 0) or (if (settings.condition) MapOverlays.CONDITION else 0) or (if (settings.safeColours) MapOverlays.SAFE else 0),
@@ -1755,11 +1721,11 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         StatusStrip(
             onMenu,
             paused, { paused = !paused; runner.paused = paused }, speed, { speed = (speed + 1) % SPEEDS.size; runner.speed = SPEEDS[speed] },
-            settings.grid || settings.heights || settings.snow || settings.condition || settings.reserved || settings.priority || settings.risk, onOverlays,
+            settings.grid || settings.heights || settings.snow || settings.condition || settings.reserved || settings.priority || settings.risk, { windows.open(Win.Overlays) },
             if (editor) stringResource(Res.string.editor) else weekdayDate(day, world.startYear),
             money(money), money < 0,
-            { view.askTurn(-1) }, { view.askTurn(1) }, onMap, onFinances,
-            weather, { selected = if (selected == Selection.Weather) null else Selection.Weather },
+            { view.askTurn(-1) }, { view.askTurn(1) }, { windows.open(Win.Map) }, { windows.open(Win.Finances) },
+            weather, { if (windows.isOpen(Selection.Weather)) windows.close(Selection.Weather) else cards.open(Selection.Weather) },
             compact = layout.compact || layout.narrow,
             twoLines = twoLines,
             cameras = cameras,
@@ -1811,30 +1777,24 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             ) {
                 val about = newsCompany(world, n)
                 MessageChip(text, about?.let { co -> { CompanyInsignia(co, 28.dp) } }) {
-                    if (ind != null) {
-                        view.focusX = ind.x + 1f
-                        view.focusY = ind.y + 1f
-                    }
-                    if (n.kind == News.SNOWBOUND || n.kind == News.TRAIN_OLD || n.kind == News.TRAIN_STUCK) selected = Selection.Train(n.about)
-                    if (n.kind == News.SLID) selected = Selection.RoadVehicle(n.about)
-                    if (n.kind == News.DIVERTED) selected = Selection.Aircraft(n.about)
+                    if (ind != null) cards.go(ind.x + 1f, ind.y + 1f)
+                    if (n.kind == News.SNOWBOUND || n.kind == News.TRAIN_OLD || n.kind == News.TRAIN_STUCK) cards.open(Selection.Train(n.about))
+                    if (n.kind == News.SLID) cards.open(Selection.RoadVehicle(n.about))
+                    if (n.kind == News.DIVERTED) cards.open(Selection.Aircraft(n.about))
                     if (n.kind == News.RENEW_FAILED || n.kind == News.UPGRADE_FAILED || n.kind == News.RAN_FLAT) {
                         val id = n.about and ((1 shl Autorenew.KIND_SHIFT) - 1)
-                        selected = when (n.about shr Autorenew.KIND_SHIFT) {
+                        cards.open(when (n.about shr Autorenew.KIND_SHIFT) {
                             Autorenew.TRAIN -> Selection.Train(id)
                             Autorenew.ROAD -> Selection.RoadVehicle(id)
                             Autorenew.SHIP -> Selection.Ship(id)
                             else -> Selection.Aircraft(id)
-                        }
+                        })
                     }
-                    if (n.kind == News.SUBSIDY_OFFERED || n.kind == News.SUBSIDY_AWARDED) subsidyStart(world, n.about).let { (x, y) -> view.focusX = x; view.focusY = y }
-                    if (n.kind in News.CONTRACT_OFFERED..News.CONTRACT_DONE) contractMapPlace(world, n.about)?.let { (x, y) -> view.focusX = x; view.focusY = y }
-                    if (n.kind == News.GOAL_MET || n.kind == News.GOAL_FAILED) goalPlace(world, n.about)?.let { (x, y) -> view.focusX = x; view.focusY = y }
-                    if (n.kind == News.WASHOUT || n.kind == News.FIRE || n.kind == News.AVALANCHE || n.kind == News.BIG_FIRE || n.kind == News.FLOOD) {
-                        view.focusX = n.about % world.width + 0.5f
-                        view.focusY = n.about / world.width + 0.5f
-                    }
-                    if (News.isWarning(n.kind)) warnPlace(world, n.about)?.let { (x, y) -> view.focusX = x; view.focusY = y }
+                    if (n.kind == News.SUBSIDY_OFFERED || n.kind == News.SUBSIDY_AWARDED) subsidyStart(world, n.about).let { (x, y) -> cards.go(x, y) }
+                    if (n.kind in News.CONTRACT_OFFERED..News.CONTRACT_DONE) contractMapPlace(world, n.about)?.let { (x, y) -> cards.go(x, y) }
+                    if (n.kind == News.GOAL_MET || n.kind == News.GOAL_FAILED) goalPlace(world, n.about)?.let { (x, y) -> cards.go(x, y) }
+                    if (n.kind == News.WASHOUT || n.kind == News.FIRE || n.kind == News.AVALANCHE || n.kind == News.BIG_FIRE || n.kind == News.FLOOD) cards.go(n.about % world.width + 0.5f, n.about / world.width + 0.5f)
+                    if (News.isWarning(n.kind)) warnPlace(world, n.about)?.let { (x, y) -> cards.go(x, y) }
                     if (n.kind == News.CRASH) world.crashFor(n.about)?.let { k ->
                         view.focusX = k.tile % world.width + 0.5f
                         view.focusY = k.tile / world.width + 0.5f
@@ -1865,10 +1825,8 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             levelPlan = null
             treePlan = null
             folded = false
-            addingStops = null
-            addingRoadStops = null
-            addingCraftStops = null
-            if (!inspecting) selected = null
+            cards.adding = null
+            if (!inspecting && !windows.desktop) windows.closeCards()
         }
 
         // Tabs and choices sit above the line, so folding the tray hides them. Remove's line is the whole tray.
@@ -1931,23 +1889,19 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         }
         val toolFocus = remember { androidx.compose.ui.focus.FocusRequester() }
 
-        // Puts down what's in hand or closes the card, in that order; false with nothing to close.
+        // Puts down what's in hand, then closes the front window. A phone's card closes before its tool.
         fun cancel(): Boolean {
             when {
                 pick != null -> pick.onCancel()
                 copyPick.value != null -> copyPick.value = null
-                addingStops != null || addingRoadStops != null || addingCraftStops != null -> {
-                    addingStops = null
-                    addingRoadStops = null
-                    addingCraftStops = null
-                }
-                selected != null -> selected = null
+                cards.adding != null -> cards.adding = null
+                !windows.desktop && windows.card != null -> windows.closeCards()
                 tool != Tool.Inspect -> {
                     if (tool != Tool.Remove) lastTool[tool.group] = tool
                     tool = Tool.Inspect
                     endGesture(true)
                 }
-                else -> return false
+                else -> return windows.desktop && windows.closeFront()
             }
             return true
         }
@@ -2002,9 +1956,9 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 KeyAction.Tools -> if (me >= 0) runCatching { toolFocus.requestFocus() }.getOrElse { return false } else return false
                 KeyAction.TurnLeft -> view.askTurn(-1)
                 KeyAction.TurnRight -> view.askTurn(1)
-                KeyAction.Map -> onMap()
-                KeyAction.Finances -> onFinances()
-                KeyAction.Overlays -> onOverlays()
+                KeyAction.Map -> windows.open(Win.Map)
+                KeyAction.Finances -> windows.open(Win.Finances)
+                KeyAction.Overlays -> windows.open(Win.Overlays)
                 KeyAction.Vehicles, KeyAction.Industries, KeyAction.Companies, KeyAction.Save -> return onWindowKey(action)
                 KeyAction.Remove -> if (me >= 0) pickRemove() else return false
                 else -> return false
@@ -2121,77 +2075,9 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             val cardSize = if (dockSelection) {
                 Modifier.align(Alignment.End).widthIn(max = dockWidth).fillMaxWidth().weight(1f, fill = false)
             } else trayWidth.weight(1f, fill = false)
-            val wv = worldView.value
-            CompositionLocalProvider(LocalSheets provides sheets, LocalBuyListHeight provides listHeight, LocalPrices provides wv?.prices, LocalEnergy provides (wv?.energy == true), LocalNetwork provides networkView.value) {
-            when (val sel = selected) {
-                is Selection.Tile -> InspectCard(world, sel.x, sel.y, onTown, { selected = null }, cardSize)
-                Selection.Weather -> wv?.weather?.let { w ->
-                    WeatherCard(world, w, view.focusX.toInt().coerceIn(0, world.width - 1), view.focusY.toInt().coerceIn(0, world.height - 1), wv.forecast, wv.droneOutlook, { selected = null }, cardSize)
-                }
-                is Selection.Train -> {
-                    val t = wv?.trains?.firstOrNull { it.id == sel.id }
-                    if (t == null || wv == null) { selected = null; addingStops = null }
-                    else {
-                        if (t.wrecked && addingStops == t.id) addingStops = null
-                        TrainCard(wv, world.roster, t, Calendar.year(world.startYear, day), money, { world.price(it) }, addingStops == t.id, { copyPick.value = null; addingStops = if (addingStops == t.id) null else t.id }, runner::request, { x, y -> view.focusX = x; view.focusY = y; selected = null; addingStops = null }, { selected = null; addingStops = null }, cardSize)
-                    }
-                }
-                is Selection.Depot -> if (wv != null) DepotCard(
-                    wv, world.roster, sel.id, Calendar.year(world.startYear, day), money, { world.price(it) }, runner::request,
-                    { selected = Selection.Train(it) }, copyPick.value?.kind == ShowVehicle.TRAIN, { pickCopy(ShowVehicle.TRAIN, sel.id, it) }, { copyPick.value = null; selected = null }, cardSize,
-                )
-                is Selection.RoadVehicle -> {
-                    val v = wv?.roadVehicles?.firstOrNull { it.id == sel.id }
-                    if (v == null || wv == null) { selected = null; addingRoadStops = null }
-                    else {
-                        if (v.wrecked && addingRoadStops == v.id) addingRoadStops = null
-                        RoadVehicleCard(wv, world.roster, v, Calendar.year(world.startYear, day), money, { world.price(it) }, addingRoadStops == v.id, { copyPick.value = null; addingRoadStops = if (addingRoadStops == v.id) null else v.id }, runner::request, { x, y -> view.focusX = x; view.focusY = y; selected = null; addingRoadStops = null }, { selected = null; addingRoadStops = null }, cardSize)
-                    }
-                }
-                is Selection.Garage -> if (wv != null) GarageCard(
-                    wv, world.roster, sel.id, Calendar.year(world.startYear, day), money, { world.price(it) }, runner::request,
-                    { selected = Selection.RoadVehicle(it) }, copyPick.value?.kind == ShowVehicle.ROAD, { pickCopy(ShowVehicle.ROAD, sel.id, it) }, { copyPick.value = null; selected = null }, cardSize,
-                )
-                is Selection.Shipyard -> if (wv != null) ShipyardCard(
-                    wv, world.roster, sel.id, Calendar.year(world.startYear, day), money, { world.price(it) }, runner::request,
-                    { selected = Selection.Ship(it) }, copyPick.value?.kind == ShowVehicle.SHIP, { pickCopy(ShowVehicle.SHIP, sel.id, it) }, { copyPick.value = null; selected = null }, cardSize,
-                )
-                is Selection.Airport -> {
-                    val a = wv?.airports?.firstOrNull { it.id == sel.id }
-                    if (a == null || wv == null) selected = null
-                    else AirportCard(wv, world.roster, a, Calendar.year(world.startYear, day), money, { world.price(it) }, runner::request, { selected = Selection.Aircraft(it) }, copyPick.value?.kind == ShowVehicle.AIRCRAFT, { pickCopy(ShowVehicle.AIRCRAFT, a.depot, it) }, { copyPick.value = null; selected = null }, cardSize)
-                }
-                is Selection.Ship -> {
-                    val v = wv?.ships?.firstOrNull { it.id == sel.id }
-                    if (v == null || wv == null) { selected = null; addingCraftStops = null }
-                    else {
-                        ShipCard(wv, world.roster, v, Calendar.year(world.startYear, day), money, { world.price(it) }, addingCraftStops == (false to v.id), { copyPick.value = null; addingCraftStops = if (addingCraftStops == (false to v.id)) null else false to v.id }, runner::request, { x, y -> view.focusX = x; view.focusY = y; selected = null; addingCraftStops = null }, { selected = null; addingCraftStops = null }, cardSize)
-                    }
-                }
-                is Selection.Aircraft -> {
-                    val v = wv?.aircraft?.firstOrNull { it.id == sel.id }
-                    if (v == null || wv == null) { selected = null; addingCraftStops = null }
-                    else {
-                        if (v.wrecked && addingCraftStops == (true to v.id)) addingCraftStops = null
-                        AircraftCard(wv, world.roster, v, Calendar.year(world.startYear, day), money, { world.price(it) }, addingCraftStops == (true to v.id), { copyPick.value = null; addingCraftStops = if (addingCraftStops == (true to v.id)) null else true to v.id }, runner::request, { x, y -> view.focusX = x; view.focusY = y; selected = null; addingCraftStops = null }, { selected = null; addingCraftStops = null }, cardSize)
-                    }
-                }
-                is Selection.Station -> {
-                    val s = wv?.stations?.firstOrNull { it.id == sel.id }
-                    if (s == null || wv == null) selected = null
-                    else StationCard(wv, world.roster, s, s.handling, s.flows, money, runner::request, { kind, id ->
-                        selected = when (kind) {
-                            VehicleKind.ROAD -> Selection.RoadVehicle(id)
-                            VehicleKind.SHIP -> Selection.Ship(id)
-                            VehicleKind.AIRCRAFT -> Selection.Aircraft(id)
-                            else -> Selection.Train(id)
-                        }
-                    }, { selected = null }, cardSize)
-                }
-                null -> {}
-            }
-            }
-            if (tool.group != ToolGroup.Inspect && addingStops == null && addingRoadStops == null && addingCraftStops == null) {
+            // A phone's card. On desktop the window host draws them.
+            if (!windows.desktop) windows.card?.let { SelectionCard(cards, it, CardFeed(worldView.value, networkView.value, day, money), cardSize) }
+            if (tool.group != ToolGroup.Inspect && cards.adding == null) {
                 val refusedHere = refusal != Refusal.NONE && (tool == Tool.Bridge || tool == Tool.Airport)
                 // Costs are quoted for the tile at the middle of the screen, with a mark when its cold or the season raises them.
                 val here = world.index(view.focusX.toInt().coerceIn(0, world.width - 1), view.focusY.toInt().coerceIn(0, world.height - 1))
@@ -2312,56 +2198,10 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 modifier = trayWidth.focusRequester(toolFocus), editor = editor,
             )
         }
-        // The map's sheets, for the vehicle pictures in the link window.
-        if (overview) CompositionLocalProvider(LocalSheets provides sheets) { OverviewWindow(runner, view, mapSize, overviewOptions, world.roster, { mode, id ->
-            val wv = networkView.value ?: worldView.value
-            val at = when (mode) {
-                ShowVehicle.TRAIN -> wv?.trains?.firstOrNull { it.id == id }?.let { it.x to it.y }
-                ShowVehicle.ROAD -> wv?.roadVehicles?.firstOrNull { it.id == id }?.let { it.x to it.y }
-                ShowVehicle.SHIP -> wv?.ships?.firstOrNull { it.id == id }?.let { it.x to it.y }
-                else -> wv?.aircraft?.firstOrNull { it.id == id }?.let { it.x to it.y }
-            }
-            if (at != null) {
-                overviewOptions.link.value = null
-                showVehicle.value = ShowVehicle(mode, id, at.first, at.second)
-                onCloseOverview()
-            }
-        }, onCloseOverview) }
-        // The game thread builds the network part of the view only while something here shows it.
-        val wantsNetwork = (overview && (overviewOptions.links.value || overviewOptions.link.value != null || overviewOptions.demand.value || overviewOptions.pair.value != null)) || townOpen || when (selected) {
-            is Selection.Station, is Selection.Train, is Selection.RoadVehicle, is Selection.Ship, is Selection.Aircraft -> true
-            else -> false
-        }
-        LaunchedEffect(runner, wantsNetwork) { runner.showNetwork = wantsNetwork }
-        DisposableEffect(runner) { onDispose { runner.showNetwork = false } }
-        // The forecast is worked out only while the weather card is open, the snow risk only while it's shown.
-        val weatherOpen = selected == Selection.Weather
-        LaunchedEffect(runner, weatherOpen) {
-            if (!weatherOpen) { runner.forecastAt = -1; return@LaunchedEffect }
-            while (true) {
-                withFrameNanos {
-                    runner.forecastAt = world.index(view.focusX.toInt().coerceIn(0, world.width - 1), view.focusY.toInt().coerceIn(0, world.height - 1))
-                }
-            }
-        }
+        FeedCards(cards, networkView)
         LaunchedEffect(runner, settings.risk) { runner.showRisk = settings.risk && me >= 0 }
-        DisposableEffect(runner) { onDispose { runner.forecastAt = -1; runner.showRisk = false } }
+        DisposableEffect(runner) { onDispose { runner.showRisk = false } }
     }
-}
-
-/** What a tap in Inspect picked. */
-private sealed interface Selection {
-    data class Tile(val x: Int, val y: Int) : Selection
-    data class Train(val id: Int) : Selection
-    data class Depot(val id: Int) : Selection
-    data class Station(val id: Int) : Selection
-    data class RoadVehicle(val id: Int) : Selection
-    data class Garage(val id: Int) : Selection
-    data class Shipyard(val id: Int) : Selection
-    data class Airport(val id: Int) : Selection
-    data class Ship(val id: Int) : Selection
-    data class Aircraft(val id: Int) : Selection
-    data object Weather : Selection
 }
 
 /** What moves, from the game thread, ready to draw. */
@@ -2455,26 +2295,6 @@ private fun Modifier.letsGoOfText(): Modifier {
     }
 }
 
-/** What's on tile ([x], [y]), as the inspect card's title has it, past an industry's. */
-@Composable
-private fun tileTitle(world: World, x: Int, y: Int): String = tileKind(world, x, y, languageCode()).let { if (it is StringResource) stringResource(it) else it as String }
-
-/** What's on tile ([x], [y]): a house's name in [lang], or the string for the rest. */
-private fun tileKind(world: World, x: Int, y: Int, lang: String): Any {
-    val i = world.index(x, y)
-    val road = world.road[i].toInt()
-    val house = world.roster.houses.getOrNull(houseOf(world.house[i].toInt()))
-    return when {
-        house != null -> house.name(lang)
-        world.canals.contains(i) -> Res.string.kind_canal
-        world.locks.containsKey(i) -> Res.string.kind_lock
-        road != 0 -> if (road and PAVED != 0) Res.string.paved_street else Res.string.dirt_road
-        world.trackAt(x, y) != 0 -> Res.string.kind_track
-        world.isWater(x, y) -> Res.string.kind_water
-        else -> Res.string.kind_land
-    }
-}
-
 /** The hover tip's line: an industry's name, or what's on the tile ([kind], as [tileKind] gives it) and its town. */
 private class TipText(val industry: String?, val kind: Any?, val town: String?)
 
@@ -2525,131 +2345,6 @@ private fun HoverTip(world: World, view: View, hover: State<androidx.compose.ui.
             var y = a.y + gap
             if (y + tip.height > constraints.maxHeight) y = a.y - gap - tip.height
             tip.place(x.toInt().coerceAtLeast(0), y.toInt().coerceAtLeast(0))
-        }
-    }
-}
-
-@Composable
-private fun InspectCard(world: World, x: Int, y: Int, onTown: (Int) -> Unit, onClose: () -> Unit, modifier: Modifier) {
-    val c = LocalColors.current
-    val water = world.isWater(x, y)
-    val t = world.trackAt(x, y)
-    val i = world.index(x, y)
-    val industry = world.industryAt(i)
-    if (industry != null) {
-        IndustryCard(world, industry, x, y, onClose, modifier)
-        return
-    }
-    val grounds = stringArrayResource(Res.array.grounds)
-    val levels = stringArrayResource(Res.array.approval_levels)
-    val house = world.roster.houses.getOrNull(houseOf(world.house[i].toInt()))
-    val road = world.road[i].toInt()
-    val town = world.towns.getOrNull(world.townOf[i].toInt())
-    val title = tileTitle(world, x, y)
-    Card(title, onClose, modifier) {
-        Head(stringResource(Res.string.head_tile), Glyph.Land)
-        InfoRow(stringResource(Res.string.tile_label), stringResource(Res.string.tile_xy, x, y), Glyph.Grid)
-        if (house != null) {
-            InfoRow(stringResource(Res.string.built_label), world.houseYear[i].toInt().toString(), Glyph.Calendar)
-            if (house.residents > 0) InfoRow(stringResource(Res.string.residents_label), Numbers.grouped(house.residents.toLong()), Glyph.People)
-            if (house.jobs > 0) InfoRow(stringResource(Res.string.jobs_label), Numbers.grouped(house.jobs.toLong()), Glyph.Package)
-        } else if (!water) {
-            val h = minOf(world.heightAt(x, y), world.heightAt(x + 1, y), world.heightAt(x + 1, y + 1), world.heightAt(x, y + 1))
-            InfoRow(stringResource(Res.string.height_label), h.toString(), Glyph.Heights)
-            if (road == 0) InfoRow(stringResource(Res.string.ground_label), grounds.getOrElse(world.ground[i].toInt()) { "" }, Glyph.Tree)
-        }
-        // Snow, ice and mud, as the weather card has them.
-        val snow = world.weather.snow[i].toInt() and 255
-        val ice = world.weather.ice[i].toInt() and 255
-        val mud = if (water) 0 else world.mud(i)
-        if ((water && ice >= 5) || snow > 0 || mud > 0) {
-            Head(stringResource(Res.string.weather_ground), Glyph.Snow)
-            if (water && ice >= 5) InfoRow(stringResource(Res.string.ice), stringResource(Res.string.centimetres, ice), Glyph.Water)
-            if (snow > 0) InfoRow(stringResource(Res.string.snow_depth), stringResource(Res.string.centimetres, snow), Glyph.Snow)
-            if (mud > 0) FillBarRow(stringResource(Res.string.mud_label), mud / 255f, glyph = Glyph.Land, colour = c.warn)
-        }
-        if (t != 0) {
-            Head(stringResource(Res.string.kind_track), Glyph.Rail)
-            val pieces = listOf(
-                Track.X to Res.string.piece_x, Track.Y to Res.string.piece_y, Track.N to Res.string.piece_n,
-                Track.E to Res.string.piece_e, Track.S to Res.string.piece_s, Track.W to Res.string.piece_w,
-            )
-            val pieceNames = pieces.filter { t and it.first != 0 }.map { stringResource(it.second) }
-            InfoRow(stringResource(Res.string.pieces_label), pieceNames.joinToString(stringResource(Res.string.list_join)), Glyph.TrackAuto)
-            FillBarRow(stringResource(Res.string.condition_label), (world.condition[i].toInt() and 255) / 255f, glyph = Glyph.Renew)
-            val limit = world.trackLimit(i)
-            if (limit > 0) InfoRow(stringResource(Res.string.slow_order_label), stringResource(Res.string.kmh, limit), Glyph.Speed, c.warn)
-            world.closed[i]?.let { v ->
-                val days = v and 0xffff
-                InfoRow(
-                    stringResource(if (v shr 16 == Closure.FIRE) Res.string.closed_fire_label else Res.string.closed_washout_label),
-                    pluralStringResource(Res.plurals.open_in_days, days, days), Glyph.Alert, c.bad,
-                )
-            }
-            if (world.owner[i].toInt() == LocalCompany.current) InfoRow(stringResource(Res.string.owner_label), stringResource(Res.string.your_company), Glyph.Flag)
-        }
-        if (town != null) {
-            Head(town.name, Glyph.Home)
-            InfoRow(stringResource(Res.string.population_label), Numbers.grouped(town.population.toLong()), Glyph.People)
-            InfoRow(stringResource(Res.string.picked_up_label), Numbers.grouped(town.servedLastMonth.toLong()), Glyph.Station)
-            InfoRow(stringResource(Res.string.standing_label), levels.getOrElse(approvalLevel(town.approval[0])) { "" }, Glyph.Flag)
-            ButtonTiles(listOf(TileButton(Glyph.Home, stringResource(Res.string.town_hall)) { onTown(town.id) }))
-        }
-    }
-}
-
-/** An industry: what it made last month and how much of it was carried, and what it takes. */
-@Composable
-private fun IndustryCard(world: World, ind: Industry, x: Int, y: Int, onClose: () -> Unit, modifier: Modifier) {
-    val lang = languageCode()
-    val kind = world.roster.industries[ind.kind]
-    Card(industryName(world, ind, lang), onClose, modifier) {
-        PictureRow(
-            kind.name(lang), picture = { IndustryPicture(kind, it) },
-            line = world.towns.getOrNull(ind.town)?.name, lineEnd = stringResource(Res.string.tile_xy, x, y),
-        )
-        if (ind.closing > 0) InfoRow(stringResource(Res.string.closing_label), pluralStringResource(Res.plurals.closing_in, ind.closing, ind.closing), Glyph.Alert, valueColour = LocalColors.current.bad)
-        Head(stringResource(Res.string.head_made), Glyph.Up)
-        for (cg in 0 until Cargo.MAX) {
-            if (kind.outputs and (1 shl cg) == 0) continue
-            val made = ind.madeLastMonth[cg]
-            CargoRow(cg, Numbers.grouped(made.toLong()), share = if (made == 0) 0f else ind.movedLastMonth[cg].toFloat() / made, percent = if (made == 0) "-" else null)
-        }
-        if (kind.secondary) {
-            Head(stringResource(Res.string.head_takes), Glyph.Down)
-            for (cg in 0 until Cargo.MAX) if (kind.takes(cg)) CargoRow(cg, "")
-            InfoRow(stringResource(Res.string.brought_label), Numbers.grouped(ind.broughtLastMonth.toLong()), Glyph.Package)
-        }
-        val stock = world.stockView(ind)
-        if (stock != null) {
-            val names = cargoNames()
-            val stored = (0 until Cargo.MAX).filter { stock.stored and (1 shl it) != 0 }
-            if (stored.isNotEmpty()) {
-                Head(stringResource(Res.string.head_stores), Glyph.Package)
-                for (cg in stored) {
-                    val n = stock.stores.getOrElse(cg) { 0 }
-                    // One delivery can take a store past its cap, so the bar stops at full.
-                    val share = if (stock.storeCap > 0) (n.toFloat() / stock.storeCap).coerceIn(0f, 1f) else 0f
-                    CargoRow(cg, Numbers.grouped(n.toLong()), share = 1f - share, percent = stringResource(Res.string.percent, (share * 100).toInt()))
-                }
-                val recipe = (0 until Cargo.MAX).filter { stock.recipeIn.getOrElse(it) { 0 } > 0 }
-                if (recipe.isNotEmpty()) {
-                    fun part(list: IntArray, cg: Int) = "${list[cg]} ${names.getOrElse(cg) { "" }}"
-                    val out = (0 until Cargo.MAX).filter { stock.recipeOut.getOrElse(it) { 0 } > 0 }
-                    InfoRow(stringResource(Res.string.recipe_label), stringResource(Res.string.recipe_line, recipe.joinToString(" + ") { part(stock.recipeIn, it) }, out.joinToString(" + ") { part(stock.recipeOut, it) }), Glyph.Factory)
-                }
-                InfoRow(stringResource(Res.string.rate_label), stringResource(Res.string.rate_line, Numbers.grouped(stock.rate.toLong())), Glyph.Speed)
-            }
-            val waiting = (0 until Cargo.MAX).filter { stock.stock.getOrElse(it) { 0 } > 0 }
-            if (waiting.isNotEmpty()) {
-                Head(stringResource(Res.string.head_stock), Glyph.Up)
-                for (cg in waiting) {
-                    val n = stock.stock[cg]
-                    val cap = stock.stockCaps.getOrElse(cg) { 0 }
-                    val share = if (cap > 0) (n.toFloat() / cap).coerceIn(0f, 1f) else 0f
-                    CargoRow(cg, Numbers.grouped(n.toLong()), share = 1f - share, percent = stringResource(Res.string.percent, (share * 100).toInt()))
-                }
-            }
         }
     }
 }

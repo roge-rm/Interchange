@@ -158,7 +158,7 @@ private fun breaksWord(text: String, end: Int) =
     end in 1 until text.length && !text[end - 1].isWhitespace() && !text[end].isWhitespace() && text[end - 1] != '-'
 
 /**
- * A window over whatever's behind it. Tapping the backdrop or pressing Esc or B goes back when [onBack] is set
+ * A window over whatever's behind it, or with a [LocalFrame] one that floats among others there. Tapping the backdrop or pressing Esc or B goes back when [onBack] is set
  * or closes the window. It keeps clear of the camera cutout and the bars, and scrolls if the screen is short.
  */
 @Composable
@@ -166,7 +166,7 @@ fun Window(
     title: String,
     onClose: () -> Unit,
     glyph: Glyph? = null,
-    maxWidth: Dp = 480.dp,
+    maxWidth: Dp = WINDOW_WIDTH,
     scrollable: Boolean = true,
     onBack: (() -> Unit)? = null,
     header: (@Composable () -> Unit)? = null,
@@ -174,12 +174,14 @@ fun Window(
     content: @Composable () -> Unit,
 ) {
     val c = LocalColors.current
-    ClosesWithEsc(onBack ?: onClose)
+    val frame = LocalFrame.current
+    if (frame == null) ClosesWithEsc(onBack ?: onClose)
     // With a gamepad, focus goes into the window as it opens, for the d-pad.
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (Gamepad.shown.value) runCatching { focus.requestFocus() } }
-    Box(Modifier.fillMaxSize().rightClick(onBack ?: onClose), contentAlignment = Alignment.Center) {
-        Box(
+    val around = if (frame == null) Modifier.fillMaxSize() else Modifier.framed(frame, maxWidth, onBack ?: onClose)
+    Box(around.rightClick(onBack ?: onClose), contentAlignment = Alignment.Center) {
+        if (frame == null) Box(
             Modifier
                 .matchParentSize()
                 .background(Color(0x66000000))
@@ -188,21 +190,18 @@ fun Window(
                 .clearAndSetSemantics { },
         )
         ChromeBox(
-            Modifier
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(12.dp)
-                .widthIn(max = maxWidth)
+            (if (frame == null) Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp).widthIn(max = maxWidth) else Modifier)
                 .focusRequester(focus)
                 // The d-pad and Tab keep focus in the window, off the buttons behind it. Focus asked for elsewhere, as by
                 // a window opening over this one, still goes.
-                .focusProperties { onExit = { if (requestedFocusDirection in STEPS) cancelFocusChange() } }
+                .focusProperties { onExit = { if (frame == null && requestedFocusDirection in STEPS) cancelFocusChange() } }
                 .focusGroup()
                 // Taps on the window stay in it.
                 .pointerInput(Unit) { detectTapGestures { } }
                 .semantics { paneTitle = title },
         ) {
             Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.dragsFrame(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (onBack != null) {
                         SquareButton(Glyph.Back, stringResource(Res.string.back), 34.dp, keys = arrayOf(KeyAction.Close), onClick = onBack)
                     } else glyph?.let {
@@ -593,9 +592,9 @@ fun SlimCard(title: String, onClose: () -> Unit, modifier: Modifier = Modifier, 
         withFrameNanos { }
         scroll.animateScrollTo(scroll.maxValue)
     }
-    ChromeBox(modifier.rightClick(onClose)) {
+    ChromeBox(modifier.cardFrame(onClose)) {
         Column(Modifier.padding(KitSpace.Card), verticalArrangement = Arrangement.spacedBy(KitSpace.Gap)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.dragsFrame(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, color = c.text, style = KitType.CardTitle, modifier = Modifier.weight(1f), maxLines = 1)
                 SquareButton(Glyph.Remove, stringResource(Res.string.close), 28.dp, keys = arrayOf(KeyAction.Close), onClick = onClose)
             }

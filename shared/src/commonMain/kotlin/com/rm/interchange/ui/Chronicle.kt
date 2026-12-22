@@ -52,7 +52,7 @@ fun ChronicleWindow(world: World, onGo: (Float, Float) -> Unit, onClose: () -> U
     val c = LocalColors.current
     var everything by remember { mutableStateOf(false) }
     val months = stringArrayResource(Res.array.months)
-    val town = world.towns.maxByOrNull { it.population }?.name ?: ""
+    val town = world.towns.steady().maxByOrNull { it.population }?.name ?: ""
     Window(stringResource(Res.string.chronicle), onClose, Glyph.Newspaper) {
         FillChips(listOf(false, true), everything, { stringResource(if (it) Res.string.chronicle_all else Res.string.chronicle_headlines) }) { everything = it }
         // The chronicle is replaced whole when the game adds to it, so this is a steady copy.

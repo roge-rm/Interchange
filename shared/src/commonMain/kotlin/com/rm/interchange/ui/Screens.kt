@@ -54,6 +54,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -793,9 +794,7 @@ class ShowVehicle(val kind: Int, val id: Int, val x: Float, val y: Float) {
 fun VehiclesWindow(runner: com.rm.interchange.server.GameThread, onOpen: (ShowVehicle) -> Unit, onServices: () -> Unit, onUpgrades: () -> Unit, onClose: () -> Unit) {
     val me = LocalCompany.current
     val c = LocalColors.current
-    val view by produceState(runner.view, runner) {
-        while (true) androidx.compose.runtime.withFrameNanos { value = runner.view }
-    }
+    val view by gameView(runner)
     val v = view ?: return
     var kind by remember { mutableIntStateOf(ShowVehicle.ALL) }
     var group by remember(kind) { mutableIntStateOf(-1) }
@@ -905,15 +904,10 @@ fun FinanceWindow(runner: com.rm.interchange.server.GameThread, onClose: () -> U
     val me = LocalCompany.current
     val c = LocalColors.current
     // The game's latest figures, picked up each frame.
-    val company by produceState(runner.view?.company, runner) {
-        while (true) androidx.compose.runtime.withFrameNanos { value = runner.view?.company }
-    }
-    val prices by produceState(runner.view?.prices, runner) {
-        while (true) androidx.compose.runtime.withFrameNanos { value = runner.view?.prices }
-    }
-    val handling by produceState(runner.view?.handling ?: true, runner) {
-        while (true) androidx.compose.runtime.withFrameNanos { value = runner.view?.handling ?: true }
-    }
+    val view = gameView(runner)
+    val company by remember(view) { derivedStateOf { view.value?.company } }
+    val prices by remember(view) { derivedStateOf { view.value?.prices } }
+    val handling by remember(view) { derivedStateOf { view.value?.handling ?: true } }
     val co = company ?: return
     val balance: @Composable () -> Unit = {
         Column(
@@ -1088,35 +1082,63 @@ private fun MoneyGraph(history: List<LongArray>, modifier: Modifier) {
     }
 }
 
+/** A company in the list, as the game thread counted it. */
+private class CompanyRow(
+    val company: com.rm.interchange.sim.Company, val worth: Long, val vehicles: Int, val stations: Int, val home: com.rm.interchange.sim.Town?,
+    val style: Int, val takeover: Boolean, val forSale: Boolean, val takeoverPrice: Long, val salePrice: Long,
+)
+
+/** Best first, by what each is worth, those gone at the end. */
+private fun companyRows(world: World): List<CompanyRow> = world.companies.map { co ->
+    val rival = world.rivals.firstOrNull { it.company == co.id }
+    CompanyRow(
+        co, world.worth[co.id],
+        world.trains.count { it?.owner == co.id } + world.roadVehicles.count { it?.owner == co.id } +
+            world.ships.count { it?.owner == co.id } + world.aircraft.count { it?.owner == co.id },
+        world.stations.count { it != null && it.owner == co.id && !it.waypoint },
+        rival?.let { world.towns.getOrNull(it.home) }, rival?.style ?: 0,
+        world.canTakeOver(co), world.forSale(co), world.takeoverPrice(co), world.salePrice(co),
+    )
+}.sortedWith(compareBy<CompanyRow> { it.company.gone }.thenByDescending { it.worth }.thenBy { it.company.id })
+
+/** A copy of a list the game thread may add to, taken by index so that doesn't trip it. */
+internal fun <T> List<T>.steady(): List<T> = ArrayList<T>(size).also { out -> for (i in 0 until size) out.add(getOrNull(i) ?: break) }
+
 /**
  * Every company, the richest first, in its colour, with its value, money, vehicles and stations lined up; a tap goes
  * to a rival's home town. The player's own company can be renamed at the top.
  */
 @Composable
-fun CompaniesWindow(world: World, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onInsignia: () -> Unit, onClose: () -> Unit) {
+fun CompaniesWindow(runner: com.rm.interchange.server.GameThread, world: World, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onInsignia: () -> Unit, onClose: () -> Unit) {
     val me = LocalCompany.current
+    val stays = LocalFrame.current != null
     val c = LocalColors.current
+    // Counted on the game thread, as its lists change while the window's open.
+    val rows by produceState(emptyList<CompanyRow>(), runner, world) {
+        var seen: Any? = null
+        while (true) {
+            if (value.isEmpty() || runner.view !== seen) {
+                seen = runner.view
+                value = mapRead(runner, ::companyRows)
+            }
+            kotlinx.coroutines.delay(1_000)
+        }
+    }
     Window(stringResource(Res.string.companies), onClose, Glyph.Briefcase) {
         world.companies.getOrNull(me)?.takeIf { !it.gone }?.let { own -> RenameCompany(world, own, send) }
-        // Best first, by what each is worth, those gone at the end.
-        val worth = world.worth
         val mine = world.companies.getOrNull(me)?.money ?: 0L
-        // By index, as the game may add a company while this runs.
-        for (co in List(world.companies.size) { world.companies[it] }.sortedWith(compareBy<com.rm.interchange.sim.Company> { it.gone }.thenByDescending { worth[it.id] }.thenBy { it.id })) {
-            val vehicles = world.trains.count { it?.owner == co.id } + world.roadVehicles.count { it?.owner == co.id } +
-                world.ships.count { it?.owner == co.id } + world.aircraft.count { it?.owner == co.id }
-            val stations = world.stations.count { it != null && it.owner == co.id && !it.waypoint }
-            val rival = world.rivals.firstOrNull { it.company == co.id }
-            val home = rival?.let { world.towns.getOrNull(it.home) }
-            val styles = stringArrayResource(Res.array.company_styles)
-            val takeover = co.id != me && world.canTakeOver(co)
-            val forSale = world.forSale(co)
-            val price = if (takeover) world.takeoverPrice(co) else world.salePrice(co)
+        val styles = stringArrayResource(Res.array.company_styles)
+        for (row in rows) key(row.company.id) {
+            val co = row.company
+            val home = row.home
+            val takeover = co.id != me && row.takeover
+            val forSale = row.forSale
+            val price = if (takeover) row.takeoverPrice else row.salePrice
             val line = when {
                 co.gone -> stringResource(Res.string.company_gone)
                 forSale -> stringResource(Res.string.company_for_sale)
                 co.id == me -> stringResource(Res.string.your_company)
-                home != null -> stringResource(Res.string.company_based_style, home.name, styles.getOrElse(rival.style) { "" })
+                home != null -> stringResource(Res.string.company_based_style, home.name, styles.getOrElse(row.style) { "" })
                 else -> null
             }
             val tint = if (co.gone) null else com.rm.interchange.map.companyColour(co.id)
@@ -1128,12 +1150,12 @@ fun CompaniesWindow(world: World, onGo: (Float, Float) -> Unit, send: (com.rm.in
                 below = if (co.gone) null else ({
                     StatGrid(
                         listOf(
-                            stringResource(Res.string.stat_value) to money(worth[co.id]),
+                            stringResource(Res.string.stat_value) to money(row.worth),
                             stringResource(Res.string.stat_money) to money(co.money),
-                            stringResource(Res.string.stat_vehicles) to Numbers.grouped(vehicles.toLong()),
-                            stringResource(Res.string.stat_stations) to Numbers.grouped(stations.toLong()),
+                            stringResource(Res.string.stat_vehicles) to Numbers.grouped(row.vehicles.toLong()),
+                            stringResource(Res.string.stat_stations) to Numbers.grouped(row.stations.toLong()),
                         ),
-                        valueColours = listOf(if (worth[co.id] < 0) c.bad else null, if (co.money < 0) c.bad else null),
+                        valueColours = listOf(if (row.worth < 0) c.bad else null, if (co.money < 0) c.bad else null),
                         weights = listOf(3f, 3f, 2f, 2f),
                         // Room for money past ten million on one row, or two rows on a phone.
                         least = 100.dp,
@@ -1148,7 +1170,8 @@ fun CompaniesWindow(world: World, onGo: (Float, Float) -> Unit, send: (com.rm.in
                                 if (takeover && !sure) sure = true
                                 else {
                                     send(com.rm.interchange.sim.Command.BuyCompany(me, co.id))
-                                    onClose()
+                                    sure = false
+                                    if (!stays) onClose()
                                 }
                             }
                         }
@@ -1177,16 +1200,17 @@ private fun RenameCompany(world: World, own: com.rm.interchange.sim.Company, sen
 
 /**
  * A town's hall: what it thinks of each company, what's been paid for and has time to run, and what the player can
- * pay for, at today's prices. Paying closes it.
+ * pay for, at today's prices. Paying closes it on a phone.
  */
 @Composable
 fun TownWindow(world: World, t: com.rm.interchange.sim.Town, network: WorldView?, send: (com.rm.interchange.sim.Command) -> Unit, onClose: () -> Unit) {
     val me = LocalCompany.current
+    val stays = LocalFrame.current != null
     val levels = stringArrayResource(Res.array.approval_levels)
     val actions = stringArrayResource(Res.array.town_actions)
     Window(t.name, onClose, Glyph.Home) {
         Head(stringResource(Res.string.head_approval))
-        for (co in world.companies.filter { !it.gone }) {
+        for (co in world.companies.steady().filter { !it.gone }) {
             val name = if (co.id == me) stringResource(Res.string.your_company) else co.name
             val level = com.rm.interchange.sim.approvalLevel(t.approval[co.id])
             MeterRow(name, (level + 1f) / (levels.size.coerceAtLeast(1)), levels.getOrElse(level) { "" }, lead = {
@@ -1222,7 +1246,7 @@ fun TownWindow(world: World, t: com.rm.interchange.sim.Town, network: WorldView?
                 TOWN_ACTION_GLYPHS.getOrElse(a) { Glyph.Plus }, actions.getOrElse(a) { "" }, value,
                 if (open && money >= cost) ({
                     send(com.rm.interchange.sim.Command.TownAction(me, t.id, a))
-                    onClose()
+                    if (!stays) onClose()
                 }) else null,
                 valueColour = if (open && money < cost) LocalColors.current.bad else null,
             )
@@ -1261,7 +1285,7 @@ fun GoalsWindow(world: World, onGo: (Float, Float) -> Unit, onClose: () -> Unit)
     val months = stringArrayResource(Res.array.months)
     Window(stringResource(Res.string.goals), onClose, Glyph.Flag) {
         if (world.goals.isEmpty()) Text(stringResource(Res.string.no_goals), color = c.textDim, style = KitType.Body)
-        val order = world.goals.withIndex().sortedWith(compareBy({ it.value.status != Goal.OPEN }, { it.index }))
+        val order = world.goals.steady().withIndex().sortedWith(compareBy({ it.value.status != Goal.OPEN }, { it.index }))
         for ((i, g) in order) {
             val place = goalPlace(world, i)
             val by = world.companies.getOrNull(g.by)
@@ -1324,7 +1348,7 @@ private fun GoalBar(world: World, g: Goal, company: Int) {
 @Composable
 fun SubsidiesWindow(world: World, onGo: (Float, Float) -> Unit, onClose: () -> Unit) {
     Window(stringResource(Res.string.subsidies), onClose, Glyph.Money) {
-        val open = world.subsidies.withIndex().filter { it.value.open }.sortedWith(compareBy({ it.value.company >= 0 }, { it.index }))
+        val open = world.subsidies.steady().withIndex().filter { it.value.open }.sortedWith(compareBy({ it.value.company >= 0 }, { it.index }))
         if (open.isEmpty()) Text(stringResource(Res.string.no_subsidies), color = LocalColors.current.textDim, style = KitType.Body)
         for ((i, s) in open) {
             val won = world.companies.getOrNull(s.company)
@@ -1342,6 +1366,7 @@ fun SubsidiesWindow(world: World, onGo: (Float, Float) -> Unit, onClose: () -> U
 @Composable
 fun IndustriesWindow(world: World, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onClose: () -> Unit) {
     val me = LocalCompany.current
+    val stays = LocalFrame.current != null
     val lang = languageCode()
     var funding by remember { mutableStateOf(false) }
     Window(stringResource(Res.string.industries), onClose, Glyph.Factory) {
@@ -1358,13 +1383,14 @@ fun IndustriesWindow(world: World, onGo: (Float, Float) -> Unit, send: (com.rm.i
                     line = stringResource(if (prospect) Res.string.fund_prospect else Res.string.fund_build),
                     onClick = {
                         send(com.rm.interchange.sim.Command.FundIndustry(me, kind.id))
-                        onClose()
+                        funding = false
+                        if (!stays) onClose()
                     },
                 )
             }
             return@Window
         }
-        val byKind = world.industries.filter { !it.closed }.groupBy { it.kind }.entries.sortedBy { it.key }
+        val byKind = world.industries.steady().filter { !it.closed }.groupBy { it.kind }.entries.sortedBy { it.key }
         for ((k, list) in byKind) {
             val kind = world.roster.industries[k]
             val outputs = (0 until com.rm.interchange.sim.Cargo.MAX).filter { kind.outputs and (1 shl it) != 0 }
