@@ -150,7 +150,7 @@ fun UpgradeRules(runner: GameThread, v: WorldView, kind: Int, only: Int?) {
     var to by remember(kind, only) { mutableIntStateOf(-1) }
     var group by remember(kind, only) { mutableIntStateOf(-1) }
     if (v.upgrades.size >= RULES_MOST) return
-    ActionButton(stringResource(Res.string.add_rule), strong = adding) { adding = !adding; from = -1; to = -1 }
+    ActionButton(stringResource(Res.string.add_rule), lit = adding) { adding = !adding; from = -1; to = -1 }
     if (!adding) return
     val run = modelsRun(v, me, kind, only ?: -1).mapNotNull { roster.engines.getOrNull(it) }
     Head(stringResource(Res.string.upgrade_from))

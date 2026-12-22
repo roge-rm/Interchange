@@ -108,7 +108,7 @@ fun FirstRouteChecklist(runner: GameThread, view: WorldView?, me: Int, folded: B
             }
             if (open) for ((ok, text) in steps) {
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    GlyphIcon(Glyph.Tick, if (ok) c.accent else c.textDim.copy(alpha = 0.3f), Modifier.size(16.dp))
+                    GlyphIcon(Glyph.Tick, if (ok) c.good else c.textDim.copy(alpha = 0.3f), Modifier.size(16.dp))
                     Text(stringResource(text), color = if (ok) c.textDim else c.text, style = KitType.ListLine, maxLines = 2)
                 }
             }

@@ -110,6 +110,29 @@ class OpenWindowsTest {
     }
 
     @Test
+    fun staysClearOfTheBarsHoweverItGotThere() {
+        val top = 110f
+        val side = 130f
+        val w = OpenWindows(true, hashMapOf("Vehicles" to Spot(1500f, 0f)))
+        w.keepClear(top, side)
+        for (p in listOf(train, station, TownPane(1), Win.Vehicles, Win.Industries, Win.Companies)) {
+            w.open(p)
+            val at = w.lay(p, 500f, 420f)
+            assertTrue(at.y >= top && at.x + 500f <= W - side, "$p at $at")
+        }
+        w.lay(train)
+        w.drag(w.frame(train), 4000f, -4000f)
+        assertEquals(Spot(W - 380f - side, top), w.lay(train))
+        // A taller bar moves those already there.
+        w.keepClear(200f, side)
+        assertEquals(200f, w.lay(train).y)
+        // With no tools only the margin's left.
+        w.keepClear(top, 0f)
+        w.drag(w.frame(train), 4000f, 0f)
+        assertEquals(W - 380f - OpenWindows.MARGIN, w.lay(train).x)
+    }
+
+    @Test
     fun aDraggedPlaceIsKeptByKind() {
         var saved = 0
         val w = OpenWindows(true, HashMap()) { saved++ }
@@ -135,9 +158,9 @@ class OpenWindowsTest {
         w.lay(train)
         w.drag(w.frame(train), 5000f, 5000f)
         val at = w.lay(train)
-        assertEquals(Spot(W - 380f - OpenWindows.MARGIN, H - 400f - OpenWindows.MARGIN), at)
+        assertEquals(Spot(W - 380f - OpenWindows.SIDE, H - 400f - OpenWindows.MARGIN), at)
         val small = w.lay(train, screenW = 1000f, screenH = 600f)
-        assertEquals(Spot(1000f - 380f - OpenWindows.MARGIN, 600f - 400f - OpenWindows.MARGIN), small)
+        assertEquals(Spot(1000f - 380f - OpenWindows.SIDE, 600f - 400f - OpenWindows.MARGIN), small)
         assertEquals(at, w.lay(train))
     }
 

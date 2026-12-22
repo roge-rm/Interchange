@@ -25,6 +25,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -33,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -103,6 +105,8 @@ import kotlin.math.roundToInt
  * - SegmentedChoice: one of many choices as even segments, wrapped into rows. For cargo choices.
  * - ButtonTiles: a card's actions as even tiles, each a glyph over a short label, lit when on. For what a vehicle
  *   or a building can be told to do.
+ * - DataTable (Table.kt): many things of a kind as lines under column titles that sort them. For the desktop's lists of
+ *   vehicles, industries and companies.
  * - SlimCard (Kit.kt): a card cut down to its title, a short scrolling list and its controls, for while the map
  *   is being tapped. For a vehicle's orders while adding stops.
  * - SwitchRow: a setting that's on or off, its label with a small switch at the end, as tall as an InfoRow.
@@ -126,6 +130,8 @@ object KitType {
     val Value = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
     /** A row's second lines and stats. */
     val Dim = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum")
+    /** A line of a [DataTable], with figures of one width. */
+    val Cell = TextStyle(fontSize = 13.sp, fontFeatureSettings = "tnum")
     /** Labels over values in [StatColumns], percents by a bar. */
     val Small = TextStyle(fontSize = 11.sp, fontFeatureSettings = "tnum")
     /** The title of a [ListRow], a goal or a company's money in a window. */
@@ -144,9 +150,9 @@ object KitSpace {
     val Card = 10.dp
     /** Inside a row with a background, across and down. */
     val RowAcross = 8.dp
-    val RowDown = 6.dp
+    val RowDown: Dp @Composable @ReadOnlyComposable get() = if (dense) 3.dp else 6.dp
     /** Between rows, and between a row's parts side by side. */
-    val Gap = 6.dp
+    val Gap: Dp @Composable @ReadOnlyComposable get() = if (dense) 4.dp else 6.dp
     val Inline = 10.dp
     /** Between the lines in a row. */
     val Tight = 2.dp
@@ -156,8 +162,8 @@ object KitSpace {
     /** A glyph in a row. */
     val Glyph = 16.dp
     /** A picture's box in a [PictureRow]. */
-    val PictureWidth = 76.dp
-    val PictureHeight = 52.dp
+    val PictureWidth: Dp @Composable @ReadOnlyComposable get() = if (dense) 58.dp else 76.dp
+    val PictureHeight: Dp @Composable @ReadOnlyComposable get() = if (dense) 40.dp else 52.dp
     /** A bar in a [CargoRow] and its percent beside it. */
     val BarWidth = 48.dp
     val PercentWidth = 36.dp
@@ -323,7 +329,7 @@ fun ActionRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = TOUCH_TARGET)
+            .heightIn(min = tapHeight)
             .clip(shape)
             .background(c.button)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier.semantics(mergeDescendants = true) {})
@@ -411,8 +417,8 @@ fun PictureRow(
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (selected) c.accent.copy(alpha = 0.16f) else c.button)
-            .border(2.dp, if (selected) c.accent else c.button, shape)
+            .background(if (selected) c.lit.copy(alpha = LIT_TINT).compositeOver(c.button) else c.button)
+            .border(2.dp, if (selected) c.lit else c.button, shape)
             .then(tap)
             .padding(horizontal = KitSpace.RowAcross, vertical = KitSpace.RowDown),
         verticalArrangement = Arrangement.spacedBy(KitSpace.Gap),
@@ -472,6 +478,9 @@ private fun LineWithEnd(line: @Composable () -> Unit, end: (@Composable () -> Un
     }
 }
 
+/** How strongly a tile that's lit is tinted, under its edge. */
+internal const val LIT_TINT = 0.3f
+
 /** True inside a row on the button colour, so an [ActionButton] there draws lighter and still reads as a button. */
 val LocalOnRow = staticCompositionLocalOf { false }
 
@@ -498,7 +507,7 @@ fun AmountsRow(title: String, amounts: List<Pair<Int, Int>>, onClick: (() -> Uni
     val c = LocalColors.current
     val names = cargoNames()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = if (onClick != null) TOUCH_TARGET else 32.dp).clip(RoundedCornerShape(KitSpace.InnerCorner))
+        Modifier.fillMaxWidth().heightIn(min = if (onClick != null) tapHeight else 32.dp).clip(RoundedCornerShape(KitSpace.InnerCorner))
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .semantics(mergeDescendants = true) {
                 contentDescription = listOf(title).plus(amounts.map { (cargo, n) -> "${names.getOrElse(cargo) { "" }} ${Numbers.grouped(n.toLong())}" }).joinToString(", ")
@@ -540,14 +549,14 @@ fun <T> OptionGroup(options: List<T>, selected: T, glyph: (T) -> Glyph, label: (
     for (row in options.chunked(across)) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(KitSpace.Gap)) {
         for (o in row) {
             val on = o == selected
-            val tint = if (on) c.onAccent else c.text
+            val tint = if (on) c.onLit else c.text
             Column(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .heightIn(min = TOUCH_TARGET)
+                    .heightIn(min = tapHeight)
                     .clip(RoundedCornerShape(KitSpace.InnerCorner))
-                    .background(if (on) c.accent else c.button)
+                    .background(if (on) c.lit else c.button)
                     .then(if (labels) Modifier else Modifier.tooltip(label(o)).semantics { contentDescription = label(o) })
                     .selectable(selected = on, role = Role.RadioButton) { onSelect(o) }
                     .padding(horizontal = 4.dp, vertical = 5.dp),
@@ -573,7 +582,7 @@ fun BulletRow(text: String, glyph: Glyph? = null, lead: (@Composable () -> Unit)
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = if (onClick != null) TOUCH_TARGET else 30.dp)
+            .heightIn(min = if (onClick != null) tapHeight else 30.dp)
             .clip(RoundedCornerShape(KitSpace.InnerCorner))
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier.semantics(mergeDescendants = true) {})
             .padding(horizontal = 2.dp, vertical = KitSpace.Tight),
@@ -600,8 +609,8 @@ fun PictureChip(label: String, on: Boolean, picture: @Composable (Modifier) -> U
         Modifier
             .width(KitSpace.ChipWidth)
             .clip(shape)
-            .background(if (on) c.accent.copy(alpha = 0.16f) else c.button)
-            .border(2.dp, if (on) c.accent else c.button, shape)
+            .background(if (on) c.lit.copy(alpha = LIT_TINT).compositeOver(c.button) else c.button)
+            .border(2.dp, if (on) c.lit else c.button, shape)
             .selectable(selected = on, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -614,7 +623,7 @@ fun PictureChip(label: String, on: Boolean, picture: @Composable (Modifier) -> U
     }
 }
 
-/** A button for [ButtonTiles]: [glyph] over [label], edged in the accent when [lit] (on), filled with it when [strong] (the main action). */
+/** A button for [ButtonTiles]: [glyph] over [label], edged when [lit] (on), filled with the accent when [strong] (the main action). */
 class TileButton(val glyph: Glyph, val label: String, val lit: Boolean = false, val strong: Boolean = false, val enabled: Boolean = true, val onClick: () -> Unit)
 
 /** [buttons] as tiles of one size, in as few even rows of up to [perRow] as they need. */
@@ -634,14 +643,14 @@ fun ButtonTiles(buttons: List<TileButton>, perRow: Int = 4) {
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = tapHeight)
                             .alpha(if (b.enabled) 1f else 0.4f)
                             .clip(shape)
-                            .background(if (b.strong) c.accent else if (b.lit) c.accent.copy(alpha = 0.16f) else c.button)
-                            .border(2.dp, if (b.lit && !b.strong) c.accent else Color.Transparent, shape)
+                            .background(if (b.strong) c.accent else if (b.lit) c.lit.copy(alpha = LIT_TINT).compositeOver(c.button) else c.button)
+                            .border(2.dp, if (b.lit && !b.strong) c.lit else Color.Transparent, shape)
                             .semantics { selected = b.lit }
                             .clickable(enabled = b.enabled, role = Role.Button, onClick = b.onClick)
-                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                            .padding(horizontal = 4.dp, vertical = if (dense) 3.dp else 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
                     ) {
@@ -660,14 +669,14 @@ fun ButtonTiles(buttons: List<TileButton>, perRow: Int = 4) {
 fun SwitchRow(label: String, on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     val c = LocalColors.current
     Row(
-        modifier.fillMaxWidth().heightIn(min = TOUCH_TARGET).clip(RoundedCornerShape(KitSpace.InnerCorner))
+        modifier.fillMaxWidth().heightIn(min = tapHeight).clip(RoundedCornerShape(KitSpace.InnerCorner))
             .toggleable(value = on, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(KitSpace.Gap),
     ) {
         Text(label, color = c.text, style = KitType.Body, modifier = Modifier.weight(1f))
         Box(
-            Modifier.size(36.dp, 20.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.good else c.button).padding(2.dp),
+            Modifier.size(36.dp, 20.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.lit else c.button).padding(2.dp),
             contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
         ) {
             Box(Modifier.size(16.dp).clip(RoundedCornerShape(8.dp)).background(if (on) Color.White else c.textDim))
@@ -695,13 +704,13 @@ fun <T> SegmentedChoice(options: List<T>, selected: T, label: (T) -> String, per
                             .weight(1f)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (on) c.accent else c.page)
+                            .background(if (on) c.lit else c.page)
                             .selectable(selected = on, role = Role.RadioButton) { onSelect(o) }
-                            .heightIn(min = TOUCH_TARGET)
+                            .heightIn(min = tapHeight)
                             .padding(horizontal = 4.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(label(o), color = if (on) c.onAccent else c.text, fontSize = 13.sp, maxLines = 2, textAlign = TextAlign.Center)
+                        Text(label(o), color = if (on) c.onLit else c.text, fontSize = 13.sp, maxLines = 2, textAlign = TextAlign.Center)
                     }
                 }
                 // Blanks keep a short last row's segments the size of the rest.

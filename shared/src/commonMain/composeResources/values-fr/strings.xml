@@ -1158,4 +1158,13 @@
     <string name="depot_tube">Dépôt hyperloop</string>
     <string name="traction_hyperloop">Hyperloop</string>
     <string name="energy">Énergie</string>
+    <string name="column_name">Nom</string>
+    <string name="column_kind">Type</string>
+    <string name="column_status">État</string>
+    <string name="column_late">Retard</string>
+    <string name="column_made">Produit le mois dernier</string>
+    <string name="column_carried">Transporté</string>
+    <string name="column_based">Établie à</string>
+    <string name="new_group_named">Nouveau groupe…</string>
+    <string name="interface_size">Taille de l\'interface</string>
 </resources>

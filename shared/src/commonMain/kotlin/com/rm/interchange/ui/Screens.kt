@@ -251,8 +251,8 @@ fun NewGameScreen(packs: List<Pack>, onStart: (NewGame, List<Pack>) -> Unit, onB
                 )
             },
             colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = c.text, unfocusedTextColor = c.text, focusedBorderColor = c.accent, unfocusedBorderColor = c.chromeEdge,
-                focusedLabelColor = c.accent, unfocusedLabelColor = c.textDim, cursorColor = c.accent,
+                focusedTextColor = c.text, unfocusedTextColor = c.text, focusedBorderColor = c.lit, unfocusedBorderColor = c.chromeEdge,
+                focusedLabelColor = c.text, unfocusedLabelColor = c.textDim, cursorColor = c.text,
             ),
             modifier = Modifier.fillMaxWidth().typing(),
         )
@@ -637,7 +637,7 @@ fun SettingsWindow(settings: Settings, onClose: () -> Unit) {
                 Row(height, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     WindowPane(Modifier.width(140.dp)) {
                         for (item in SettingsSection.entries) {
-                            BigButton(stringResource(item.label), primary = section == item,
+                            BigButton(stringResource(item.label), lit = section == item,
                                 modifier = Modifier.semantics { selected = section == item },
                             ) { section = item }
                         }

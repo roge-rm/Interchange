@@ -1,6 +1,7 @@
 package com.rm.interchange.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -35,6 +36,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -54,6 +56,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -82,31 +85,34 @@ import com.rm.interchange.res.percent
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
-/** The smallest a tap target is, across and down. */
-val TOUCH_TARGET = 48.dp
+/** Whether rows and buttons are drawn close together: in the desktop's windows and cards, worked with a mouse. */
+internal val dense: Boolean @Composable @ReadOnlyComposable get() = LocalFrame.current != null
 
-/** A wide button for the screens and windows, with a glyph before its words. [primary] is the one most likely wanted. */
+/** The least height of a row or button that's pressed. */
+val tapHeight: Dp @Composable @ReadOnlyComposable get() = if (dense) 32.dp else 48.dp
+
+/** A wide button for the screens and windows, with a glyph before its words. [primary] is the one most likely wanted, [lit] one that's chosen. */
 @Composable
-fun BigButton(text: String, primary: Boolean = false, enabled: Boolean = true, glyph: Glyph? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun BigButton(text: String, primary: Boolean = false, lit: Boolean = false, enabled: Boolean = true, glyph: Glyph? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = LocalColors.current
-    val tint = if (primary) c.onAccent else c.text
+    val tint = if (primary) c.onAccent else if (lit) c.onLit else c.text
     Row(
         modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (primary) c.accent else c.button)
+            .background(if (primary) c.accent else if (lit) c.lit else c.button)
             .clickable(enabled = enabled, role = Role.Button) {
                 Sounds.click()
                 onClick()
             }
-            .heightIn(min = TOUCH_TARGET)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .heightIn(min = tapHeight)
+            .padding(horizontal = 16.dp, vertical = if (dense) 5.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         glyph?.let { GlyphIcon(it, tint, Modifier.size(20.dp)) }
-        val style = KitType.Lead.copy(fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Normal)
+        val style = KitType.Lead.copy(fontWeight = if (primary || lit) FontWeight.SemiBold else FontWeight.Normal)
         WordFitText(text, style, tint)
     }
 }
@@ -167,6 +173,8 @@ fun Window(
     onClose: () -> Unit,
     glyph: Glyph? = null,
     maxWidth: Dp = WINDOW_WIDTH,
+    /** The most of the desktop's width it takes. */
+    share: Float = WIDEST,
     scrollable: Boolean = true,
     onBack: (() -> Unit)? = null,
     header: (@Composable () -> Unit)? = null,
@@ -179,7 +187,7 @@ fun Window(
     // With a gamepad, focus goes into the window as it opens, for the d-pad.
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (Gamepad.shown.value) runCatching { focus.requestFocus() } }
-    val around = if (frame == null) Modifier.fillMaxSize() else Modifier.framed(frame, maxWidth, onBack ?: onClose)
+    val around = if (frame == null) Modifier.fillMaxSize() else Modifier.framed(frame, maxWidth, share, onBack ?: onClose)
     Box(around.rightClick(onBack ?: onClose), contentAlignment = Alignment.Center) {
         if (frame == null) Box(
             Modifier
@@ -316,12 +324,12 @@ fun ListRow(
             .clip(RoundedCornerShape(10.dp))
             .background(c.button)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .heightIn(min = TOUCH_TARGET)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .heightIn(min = tapHeight)
+            .padding(horizontal = 10.dp, vertical = if (dense) 3.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Badge(glyph, tint, insignia)
+        Badge(glyph, tint, insignia, if (dense) 26.dp else 36.dp)
         Column(Modifier.weight(1f)) {
             Text(title, color = c.text, style = KitType.ListTitle)
             if (line != null) Text(line, color = lineColour ?: c.textDim, style = KitType.ListLine)
@@ -366,8 +374,8 @@ fun <T> StepSlider(label: String, options: List<T>, value: T, name: @Composable 
             steps = (options.size - 2).coerceAtLeast(0),
             modifier = Modifier.semantics { contentDescription = label; stateDescription = shown },
             colors = SliderDefaults.colors(
-                thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.button,
-                activeTickColor = c.onAccent, inactiveTickColor = c.textDim,
+                thumbColor = c.lit, activeTrackColor = c.lit, inactiveTrackColor = c.button,
+                activeTickColor = c.onLit, inactiveTickColor = c.textDim,
             ),
         )
     }
@@ -402,7 +410,7 @@ fun VolumeSlider(label: String, value: Int, set: (Int) -> Unit, settled: () -> U
             },
             modifier = Modifier.semantics { contentDescription = label; stateDescription = shown },
             colors = SliderDefaults.colors(
-                thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.button,
+                thumbColor = c.lit, activeTrackColor = c.lit, inactiveTrackColor = c.button,
             ),
         )
     }
@@ -417,7 +425,7 @@ fun <T> StepSliderRow(glyph: Glyph, label: String, options: List<T>, value: T, n
     val c = LocalColors.current
     val at = options.indexOf(value).coerceAtLeast(0)
     val shown = name(value)
-    Row(modifier.fillMaxWidth().heightIn(min = TOUCH_TARGET).padding(start = 6.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier.fillMaxWidth().heightIn(min = tapHeight).padding(start = 6.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         GlyphIcon(glyph, c.textDim, Modifier.size(20.dp).clearAndSetSemantics { })
         Slider(
             value = at.toFloat(),
@@ -426,8 +434,8 @@ fun <T> StepSliderRow(glyph: Glyph, label: String, options: List<T>, value: T, n
             steps = (options.size - 2).coerceAtLeast(0),
             modifier = Modifier.weight(1f).semantics { contentDescription = label; stateDescription = shown },
             colors = SliderDefaults.colors(
-                thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.button,
-                activeTickColor = c.onAccent, inactiveTickColor = c.textDim,
+                thumbColor = c.lit, activeTrackColor = c.lit, inactiveTrackColor = c.button,
+                activeTickColor = c.onLit, inactiveTickColor = c.textDim,
             ),
         )
         // As wide as the widest name, so the slider keeps its length as the value changes.
@@ -465,13 +473,13 @@ fun <T> FillChips(options: List<T>, selected: T, label: @Composable (T) -> Strin
                 val on = o == selected
                 Box(
                     Modifier.clip(RoundedCornerShape(8.dp))
-                        .background(if (on) c.accent else c.button)
+                        .background(if (on) c.lit else c.button)
                         .selectable(selected = on, role = Role.RadioButton) { onSelect(o) }
-                        .heightIn(min = TOUCH_TARGET)
-                        .padding(horizontal = CHIP_PAD, vertical = 8.dp),
+                        .heightIn(min = tapHeight)
+                        .padding(horizontal = CHIP_PAD, vertical = if (dense) 4.dp else 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(texts[i], color = if (on) c.onAccent else c.text, style = KitType.Body, textAlign = TextAlign.Center)
+                    Text(texts[i], color = if (on) c.onLit else c.text, style = KitType.Body, textAlign = TextAlign.Center)
                 }
             }
         },
@@ -545,19 +553,22 @@ private fun chipWidths(whole: List<Int>, least: List<Int>, room: Int): IntArray 
     return px
 }
 
-/** A choice that's on or off, lit when on. */
+/** A choice that's on or off, edged and ticked when on. */
 @Composable
 fun TogglePill(text: String, on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     val c = LocalColors.current
     Box(
-        modifier.clip(RoundedCornerShape(8.dp)).background(if (on) c.accent else c.button)
+        modifier.clip(RoundedCornerShape(8.dp)).background(if (on) c.lit.copy(alpha = LIT_TINT).compositeOver(c.button) else c.button)
+            .border(2.dp, if (on) c.lit else c.button, RoundedCornerShape(8.dp))
             .semantics(mergeDescendants = true) {}
             .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
-            .heightIn(min = TOUCH_TARGET)
-            .padding(horizontal = 6.dp, vertical = 10.dp),
+            .heightIn(min = tapHeight)
+            .padding(horizontal = 6.dp, vertical = if (dense) 5.dp else 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = if (on) c.onAccent else c.text, style = KitType.Body, textAlign = TextAlign.Center, maxLines = 2)
+        // In the corner, so the words keep their room.
+        if (on) GlyphIcon(Glyph.Tick, c.text, Modifier.align(Alignment.CenterEnd).size(12.dp))
+        Text(text, color = c.text, style = KitType.Body, textAlign = TextAlign.Center, maxLines = 2)
     }
 }
 

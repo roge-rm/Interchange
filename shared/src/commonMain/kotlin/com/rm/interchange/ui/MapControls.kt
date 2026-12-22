@@ -21,10 +21,10 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun MapTile(glyph: Glyph, label: String, selected: Boolean, side: Dp, enabled: Boolean = true, onClick: () -> Unit) {
     val c = LocalColors.current
-    Box(Modifier.size(side).tooltip(label, longPress = true).clip(RoundedCornerShape(9.dp)).background(if (selected) c.accent else c.button)
+    Box(Modifier.size(side).tooltip(label, longPress = true).clip(RoundedCornerShape(9.dp)).background(if (selected) c.lit else c.button)
         .semantics { contentDescription = label; this.selected = selected }
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
-        GlyphIcon(glyph, if (selected) c.onAccent else if (enabled) c.text else c.textDim.copy(alpha = 0.4f), Modifier.size(20.dp))
+        GlyphIcon(glyph, if (selected) c.onLit else if (enabled) c.text else c.textDim.copy(alpha = 0.4f), Modifier.size(20.dp))
     }
 }
 
@@ -35,7 +35,7 @@ internal fun MapChoice(label: String, description: String, glyph: Glyph, modifie
     val c = LocalColors.current
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        Row(Modifier.fillMaxWidth().heightIn(min = TOUCH_TARGET).clip(RoundedCornerShape(10.dp)).background(c.button)
+        Row(Modifier.fillMaxWidth().heightIn(min = tapHeight).clip(RoundedCornerShape(10.dp)).background(c.button)
             .semantics { contentDescription = description }.clickable { open = true }.padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GlyphIcon(glyph, colour?.invoke(selected) ?: c.accent, Modifier.size(17.dp))
@@ -43,10 +43,10 @@ internal fun MapChoice(label: String, description: String, glyph: Glyph, modifie
             GlyphIcon(Glyph.Down, c.textDim, Modifier.size(12.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = c.chrome) {
-            for (id in ids) DropdownMenuItem(text = { Text(name(id), color = if (selected == id) c.accent else c.text, style = KitType.Dim) },
+            for (id in ids) DropdownMenuItem(text = { Text(name(id), color = c.text, style = KitType.Dim) },
                 onClick = { onSelect(id); open = false },
                 leadingIcon = { colour?.invoke(id)?.let { tint -> Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(tint)) } },
-                trailingIcon = { if (selected == id) GlyphIcon(Glyph.Tick, c.accent, Modifier.size(16.dp)) })
+                trailingIcon = { if (selected == id) GlyphIcon(Glyph.Tick, c.text, Modifier.size(16.dp)) })
         }
     }
 }

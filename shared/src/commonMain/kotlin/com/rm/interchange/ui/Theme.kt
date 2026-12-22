@@ -18,8 +18,12 @@ data class Colors(
     val button: Color,
     val text: Color,
     val textDim: Color,
+    /** The main action. */
     val accent: Color,
     val onAccent: Color,
+    /** What's on or selected. */
+    val lit: Color,
+    val onLit: Color,
     val good: Color,
     val warn: Color,
     val bad: Color,
@@ -34,6 +38,8 @@ val DarkColors = Colors(
     textDim = Color(0xFF9AA0A6),
     accent = Color(0xFFF0B429),
     onAccent = Color(0xFF1C1F24),
+    lit = Color(0xFF2F78BC),
+    onLit = Color(0xFFFFFFFF),
     good = Color(0xFF4CB86A),
     warn = Color(0xFFE8A33A),
     bad = Color(0xFFE05A4E),

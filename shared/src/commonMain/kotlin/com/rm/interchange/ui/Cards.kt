@@ -263,7 +263,7 @@ fun DepotCard(view: WorldView, roster: Roster, depot: Int, year: Int, funds: Lon
                     }
                 }
                 VehicleCount(vehicleCount) { vehicleCount = it }
-                ActionButton(stringResource(Res.string.copy_one), strong = copying, onClick = { onCopy(vehicleCount) })
+                ActionButton(stringResource(Res.string.copy_one), lit = copying, onClick = { onCopy(vehicleCount) })
             },
             inDepot = {
                 for (t in view.trains.filter { it.shed == depot && it.inDepot }) {

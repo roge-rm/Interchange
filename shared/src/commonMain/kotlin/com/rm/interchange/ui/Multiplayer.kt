@@ -94,8 +94,8 @@ internal fun Field(value: String, label: String, onChange: (String) -> Unit, sec
         keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboard, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default),
         keyboardActions = KeyboardActions(onDone = onDone?.let { done -> { done() } }),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = c.text, unfocusedTextColor = c.text, focusedBorderColor = c.accent, unfocusedBorderColor = c.chromeEdge,
-            focusedLabelColor = c.accent, unfocusedLabelColor = c.textDim, cursorColor = c.accent,
+            focusedTextColor = c.text, unfocusedTextColor = c.text, focusedBorderColor = c.lit, unfocusedBorderColor = c.chromeEdge,
+            focusedLabelColor = c.text, unfocusedLabelColor = c.textDim, cursorColor = c.text,
         ),
         modifier = Modifier.fillMaxWidth().typing(),
     )

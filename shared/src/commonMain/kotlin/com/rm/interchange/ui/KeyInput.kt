@@ -233,6 +233,7 @@ fun Modifier.gameKeys(): Modifier {
     GamepadSticks()
     return this
         .hidesCursor()
+        .keysAfterClick()
         .onPreviewKeyEvent { KeyInput.preview(it) }
         .onKeyEvent { KeyInput.handle(it) }
         .focusRequester(focus)
@@ -241,6 +242,21 @@ fun Modifier.gameKeys(): Modifier {
             KeyInput.rootFocused = it.isFocused
         }
         .focusable()
+}
+
+/**
+ * Gives the keys back to the map once the mouse is let go of, so space pauses rather than pressing the button clicked
+ * last. A text field keeps them, and so does a window that blocks the map.
+ */
+private fun Modifier.keysAfterClick(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            if (e.type != PointerEventType.Release || e.changes.none { it.type == PointerType.Mouse }) continue
+            awaitPointerEvent(PointerEventPass.Final)
+            if (KeyInput.typing == 0 && !KeyInput.windowOpen && !Gamepad.shown.value) KeyInput.focusRoot?.invoke()
+        }
+    }
 }
 
 /** Hides the gamepad's cursor when the screen's touched or a mouse moves or presses. */
@@ -430,7 +446,7 @@ fun KeyEditor(changed: () -> Unit) {
             if (action == KeyAction.Close) Text(keys.map { keyLabel(it) }.joinToString("  "), color = c.textDim, style = KitType.ListLine)
             else for (key in keys.ifEmpty { listOf(null) }) {
                 val on = waiting?.first == action && waiting?.second == key && KeyInput.capture != null
-                ActionButton(if (on) stringResource(Res.string.key_press) else key?.let { keyLabel(it) } ?: "—", strong = on) {
+                ActionButton(if (on) stringResource(Res.string.key_press) else key?.let { keyLabel(it) } ?: "—", lit = on) {
                     ask(action to key)
                 }
             }

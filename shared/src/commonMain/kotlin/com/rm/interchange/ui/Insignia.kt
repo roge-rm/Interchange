@@ -163,7 +163,7 @@ fun InsigniaWindow(own: Company, send: (Command) -> Unit, onClose: () -> Unit) {
                 val on = k == colour
                 Box(
                     Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(8.dp))
-                        .border(if (on) 3.dp else 1.dp, if (on) c.accent else c.chromeEdge, RoundedCornerShape(8.dp))
+                        .border(if (on) 3.dp else 1.dp, if (on) c.lit else c.chromeEdge, RoundedCornerShape(8.dp))
                         .selectable(selected = on, role = Role.RadioButton) { colour = k }
                         .semantics { contentDescription = names.getOrElse(k) { "" } },
                 ) {

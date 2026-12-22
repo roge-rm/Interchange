@@ -54,11 +54,11 @@ import androidx.compose.runtime.getValue
 private val BarShape = RoundedCornerShape(12.dp)
 private val ButtonShape = RoundedCornerShape(8.dp)
 
-/** A bar or panel floating over the map. */
+/** A bar or panel floating over the map; the desktop's windows and cards are solid, as they can lie over each other. */
 @Composable
 fun ChromeBox(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val c = LocalColors.current
-    Box(modifier.clip(BarShape).background(c.chrome).border(1.dp, c.chromeEdge, BarShape)) { content() }
+    Box(modifier.clip(BarShape).background(if (LocalFrame.current != null) c.chrome.copy(alpha = 1f) else c.chrome).border(1.dp, c.chromeEdge, BarShape)) { content() }
 }
 
 /** A square button with a glyph, lit while [selected]. Taps just outside it still count, up to the view's minimum touch target. */
@@ -74,12 +74,12 @@ fun SquareButton(
             .size(side)
             .tooltip(description, *keys)
             .clip(ButtonShape)
-            .background(if (selected) c.accent else c.button)
+            .background(if (selected) c.lit else c.button)
             .semantics { contentDescription = description; this.selected = selected }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        GlyphIcon(glyph, if (selected) c.onAccent else if (enabled) c.text else c.textDim.copy(alpha = 0.4f), Modifier.size(side * 0.55f))
+        GlyphIcon(glyph, if (selected) c.onLit else if (enabled) c.text else c.textDim.copy(alpha = 0.4f), Modifier.size(side * 0.55f))
     }
 }
 
@@ -266,15 +266,15 @@ private fun GroupButton(glyph: Glyph, label: String, key: KeyAction, selected: B
         modifier
             .tooltip(label, key)
             .clip(ButtonShape)
-            .background(if (selected) c.accent else c.button)
+            .background(if (selected) c.lit else c.button)
             .semantics(mergeDescendants = true) { this.selected = selected }
             .clickable(role = Role.Tab, onClick = onClick)
-            .heightIn(min = TOUCH_TARGET)
+            .heightIn(min = tapHeight)
             .padding(horizontal = 2.dp, vertical = if (compact) 4.dp else 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        GlyphIcon(glyph, if (selected) c.onAccent else c.text, Modifier.size(if (compact) 24.dp else 28.dp))
-        WordFitText(label, TextStyle(fontSize = if (compact) 10.sp else 11.sp, lineHeight = if (compact) 11.sp else 12.sp), if (selected) c.onAccent else c.textDim, textAlign = TextAlign.Center, maxLines = 2)
+        GlyphIcon(glyph, if (selected) c.onLit else c.text, Modifier.size(if (compact) 24.dp else 28.dp))
+        WordFitText(label, TextStyle(fontSize = if (compact) 10.sp else 11.sp, lineHeight = if (compact) 11.sp else 12.sp), if (selected) c.onLit else c.textDim, textAlign = TextAlign.Center, maxLines = 2)
     }
 }
 
@@ -321,7 +321,7 @@ fun ToolTray(
                                 .tooltip(toolTitle, groupKey(t.group))
                                 .alpha(if (t.ready(editor)) 1f else 0.4f)
                                 .clip(ButtonShape)
-                                .background(if (on) c.accent else c.button)
+                                .background(if (on) c.lit else c.button)
                                 .semantics(mergeDescendants = true) { selected = on }
                                 // Named by its label, or by a description when compact shows only the drawing.
                                 .then(if (compact) Modifier.semantics { contentDescription = toolTitle } else Modifier)
@@ -329,8 +329,8 @@ fun ToolTray(
                                 .padding(vertical = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            GlyphIcon(t.glyph, if (on) c.onAccent else c.text, Modifier.size(22.dp))
-                            if (!compact) WordFitText(toolTitle, TextStyle(fontSize = 10.sp, lineHeight = 11.sp), if (on) c.onAccent else c.textDim, textAlign = TextAlign.Center, maxLines = 2)
+                            GlyphIcon(t.glyph, if (on) c.onLit else c.text, Modifier.size(22.dp))
+                            if (!compact) WordFitText(toolTitle, TextStyle(fontSize = 10.sp, lineHeight = 11.sp), if (on) c.onLit else c.textDim, textAlign = TextAlign.Center, maxLines = 2)
                         }
                     }
                 }
@@ -364,15 +364,15 @@ fun RowScope.OptionButton(glyph: Glyph, label: String, on: Boolean, onClick: () 
     Box(
         Modifier
             .weight(1f)
-            .heightIn(min = TOUCH_TARGET)
+            .heightIn(min = tapHeight)
             .tooltip(label)
             .clip(ButtonShape)
-            .background(if (on) c.accent else c.button)
+            .background(if (on) c.lit else c.button)
             .semantics { contentDescription = label; selected = on }
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        GlyphIcon(glyph, if (on) c.onAccent else c.text, Modifier.size(24.dp))
+        GlyphIcon(glyph, if (on) c.onLit else c.text, Modifier.size(24.dp))
     }
 }
 
@@ -417,21 +417,21 @@ fun MessageChip(text: String, lead: (@Composable () -> Unit)? = null, onClick: (
     }
 }
 
-/** A button with words on it, for what a card can do. */
+/** A button with words on it, for what a card can do. [strong] is the main action, [lit] one that's on. */
 @Composable
-fun ActionButton(label: String, enabled: Boolean = true, strong: Boolean = false, onClick: () -> Unit) {
+fun ActionButton(label: String, enabled: Boolean = true, strong: Boolean = false, lit: Boolean = false, onClick: () -> Unit) {
     val c = LocalColors.current
     Box(
         Modifier
             .alpha(if (enabled) 1f else 0.4f)
             .clip(ButtonShape)
-            .background(if (strong) c.accent else if (LocalOnRow.current) c.text.copy(alpha = 0.12f).compositeOver(c.button) else c.button)
+            .background(if (strong) c.accent else if (lit) c.lit else if (LocalOnRow.current) c.text.copy(alpha = 0.12f).compositeOver(c.button) else c.button)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .heightIn(min = TOUCH_TARGET)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .heightIn(min = tapHeight)
+            .padding(horizontal = 12.dp, vertical = if (dense) 5.dp else 8.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Text(label, color = if (strong) c.onAccent else c.text, style = KitType.ListLine, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(label, color = if (strong) c.onAccent else if (lit) c.onLit else c.text, style = KitType.ListLine, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -443,14 +443,14 @@ fun ActionButton(label: String, enabled: Boolean = true, strong: Boolean = false
 fun Card(title: String, onClose: () -> Unit, modifier: Modifier = Modifier, scrolls: Boolean = true, content: @Composable () -> Unit) {
     val c = LocalColors.current
     ChromeBox(modifier.cardFrame(onClose)) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(KitSpace.Gap)) {
             Row(Modifier.dragsFrame(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, color = c.text, style = KitType.CardTitle, modifier = Modifier.weight(1f), maxLines = 1)
                 SquareButton(Glyph.Remove, stringResource(Res.string.close), 28.dp, keys = arrayOf(KeyAction.Close), onClick = onClose)
             }
             Column(
                 if (scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(KitSpace.Gap),
             ) { content() }
         }
     }

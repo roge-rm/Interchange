@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -322,8 +323,8 @@ private fun OrderRow(number: Int, name: String, line: String?, glyph: Glyph, cur
             .fillMaxWidth()
             .bringIntoViewRequester(sight)
             .clip(shape)
-            .background(if (open) c.accent.copy(alpha = 0.16f) else c.button)
-            .border(2.dp, if (open) c.accent else c.button, shape)
+            .background(if (open) c.lit.copy(alpha = LIT_TINT).compositeOver(c.button) else c.button)
+            .border(2.dp, if (open) c.lit else c.button, shape)
             .padding(horizontal = KitSpace.RowAcross, vertical = KitSpace.RowDown),
         verticalArrangement = Arrangement.spacedBy(KitSpace.Gap),
     ) {
@@ -333,10 +334,10 @@ private fun OrderRow(number: Int, name: String, line: String?, glyph: Glyph, cur
             horizontalArrangement = Arrangement.spacedBy(KitSpace.Inline),
         ) {
             Box(
-                Modifier.size(24.dp).clip(CircleShape).background(if (current) c.accent else c.page),
+                Modifier.size(24.dp).clip(CircleShape).background(if (current) c.lit else c.page),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(number.toString(), color = if (current) c.onAccent else c.text, style = KitType.Small, textAlign = TextAlign.Center)
+                Text(number.toString(), color = if (current) c.onLit else c.text, style = KitType.Small, textAlign = TextAlign.Center)
             }
             GlyphIcon(glyph, c.textDim, Modifier.size(KitSpace.Glyph))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {

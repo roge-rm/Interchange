@@ -269,7 +269,7 @@ private fun Connections(v: WorldView, s: ServiceView, i: Int, editing: Boolean, 
     if (!editing) return
     val candidates = v.services.filter { o -> o.id != s.id && here.none { it.other == o.id } }
     if (candidates.isEmpty() || s.connections.size >= CONNECTIONS_MOST) return
-    ActionButton(stringResource(Res.string.connection_add), strong = picking) { picking = !picking }
+    ActionButton(stringResource(Res.string.connection_add), lit = picking) { picking = !picking }
     if (picking) for (o in candidates) key(o.id) {
         ListRow(
             when (o.kind) {

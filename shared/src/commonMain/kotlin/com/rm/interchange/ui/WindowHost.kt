@@ -117,11 +117,11 @@ fun gameView(runner: GameThread): State<WorldView?> {
 }
 
 /**
- * Lays a window or card out at its [frame]'s place, no wider than [maxWidth] and short of the screen's height. Pressing
- * it brings it forward, and [onClose] is what closing it does.
+ * Lays a window or card out at its [frame]'s place, no wider than [maxWidth] or [share] of the screen and short of its
+ * height. Pressing it brings it forward, and [onClose] is what closing it does.
  */
 @Composable
-fun Modifier.framed(frame: Frame, maxWidth: Dp, onClose: () -> Unit): Modifier {
+fun Modifier.framed(frame: Frame, maxWidth: Dp, share: Float = WIDEST, onClose: () -> Unit): Modifier {
     val windows = LocalWindows.current ?: return this
     val close by rememberUpdatedState(onClose)
     DisposableEffect(frame) {
@@ -134,8 +134,8 @@ fun Modifier.framed(frame: Frame, maxWidth: Dp, onClose: () -> Unit): Modifier {
             val screenW = constraints.maxWidth
             val screenH = constraints.maxHeight
             val edge = OpenWindows.MARGIN.dp.roundToPx()
-            val width = minOf(maxWidth, maxOf(screenW.toDp() / 2, WINDOW_WIDTH)).roundToPx().coerceIn(0, (screenW - 2 * edge).coerceAtLeast(0))
-            val placeable = measurable.measure(Constraints(maxWidth = width, maxHeight = (screenH * TALLEST).toInt()))
+            val width = minOf(maxWidth, maxOf(screenW.toDp() * share, WINDOW_WIDTH)).roundToPx().coerceIn(0, (screenW - edge - windows.side.dp.roundToPx()).coerceAtLeast(0))
+            val placeable = measurable.measure(Constraints(maxWidth = width, maxHeight = minOf((screenH * TALLEST).toInt(), screenH - edge - windows.top.dp.roundToPx()).coerceAtLeast(0)))
             layout(screenW, screenH) {
                 val at = windows.arrange(frame, placeable.width.toDp().value, placeable.height.toDp().value, screenW.toDp().value, screenH.toDp().value)
                 placeable.place(at.x.dp.roundToPx(), at.y.dp.roundToPx())
@@ -146,11 +146,6 @@ fun Modifier.framed(frame: Frame, maxWidth: Dp, onClose: () -> Unit): Modifier {
                 while (true) {
                     val e = awaitPointerEvent(PointerEventPass.Initial)
                     if (e.type == PointerEventType.Press) windows.front(frame)
-                    // The keys go back to the map, unless a text field has them.
-                    if (e.type == PointerEventType.Release) {
-                        awaitPointerEvent(PointerEventPass.Final)
-                        if (KeyInput.typing == 0 && !Gamepad.shown.value) KeyInput.focusRoot?.invoke()
-                    }
                 }
             }
         }
@@ -160,7 +155,7 @@ fun Modifier.framed(frame: Frame, maxWidth: Dp, onClose: () -> Unit): Modifier {
 @Composable
 fun Modifier.cardFrame(onClose: () -> Unit): Modifier {
     val frame = LocalFrame.current
-    return (if (frame == null) this else Modifier.framed(frame, CARD_WIDTH, onClose).then(this).fillMaxWidth()).rightClick(onClose)
+    return (if (frame == null) this else Modifier.framed(frame, CARD_WIDTH, onClose = onClose).then(this).fillMaxWidth()).rightClick(onClose)
 }
 
 /** Drags the frame by what this is on, its title. */
@@ -194,7 +189,9 @@ fun Modifier.dragsFrame(): Modifier {
 internal val WINDOW_WIDTH = 480.dp
 internal val CARD_WIDTH = 380.dp
 
-/** The most of the screen's height a frame takes. */
+/** The most of the screen's width a window takes, one with a table in it, and of its height any does. */
+internal const val WIDEST = 0.5f
+internal const val TABLE_SHARE = 0.62f
 private const val TALLEST = 0.8f
 
 private const val OVER_FRAMES = 1_000_000f

@@ -81,7 +81,7 @@ private fun CraftBuyPanel(
                 BuyButton(price(e.cost) * count, funds) { buy(e.id, if (cargo in e.cargoes) cargo else -1, inherit) }
             }
             VehicleCount(count, onCount)
-            ActionButton(stringResource(Res.string.copy_one), strong = copying, onClick = { onCopy(count) })
+            ActionButton(stringResource(Res.string.copy_one), lit = copying, onClick = { onCopy(count) })
         },
         inDepot = inDepot,
     )

@@ -95,6 +95,11 @@ class OpenWindows(desktop: Boolean, val places: MutableMap<String, Spot> = HashM
     /** Put aside while the window is too small for them. */
     private val aside = ArrayList<Frame>()
     private var last = 0
+    /** Kept free of windows: the top bar's height and the tool column's width from their edges, gaps with them, in dp. */
+    var top by mutableFloatStateOf(TOP)
+        private set
+    var side by mutableFloatStateOf(SIDE)
+        private set
     private var screenWidth = 0f
     private var screenHeight = 0f
 
@@ -184,6 +189,12 @@ class OpenWindows(desktop: Boolean, val places: MutableMap<String, Spot> = HashM
         list.removeAll { it !in keep }
     }
 
+    /** Keeps windows below [top] and left of [side] from the right edge, where the game screen's bars are. */
+    fun keepClear(top: Float, side: Float) {
+        this.top = maxOf(top, MARGIN)
+        this.side = maxOf(side, MARGIN)
+    }
+
     private fun floating() = list.filter { !it.modal }
 
     private fun boxes(but: Frame?) = floating().filter { it !== but && it.placed }.map { f ->
@@ -198,7 +209,7 @@ class OpenWindows(desktop: Boolean, val places: MutableMap<String, Spot> = HashM
         frame.width = width
         frame.height = height
         if (!frame.placed) {
-            val at = landing(width, height, screenW, screenH, boxes(frame), places[frame.place], frame.pane?.card == true, frame.anchor)
+            val at = landing(width, height, screenW, screenH, top, side, boxes(frame), places[frame.place], frame.pane?.card == true, frame.anchor)
             frame.x = at.x
             frame.y = at.y
             frame.placed = true
@@ -206,12 +217,12 @@ class OpenWindows(desktop: Boolean, val places: MutableMap<String, Spot> = HashM
         return shownAt(frame)
     }
 
-    private fun shownAt(f: Frame) = within(Spot(f.x, f.y), f.width, f.height, screenWidth, screenHeight)
+    private fun shownAt(f: Frame) = within(Spot(f.x, f.y), f.width, f.height, screenWidth, screenHeight, top, side)
 
     /** Drags [frame] by ([dx], [dy]) from where it's drawn. */
     fun drag(frame: Frame, dx: Float, dy: Float) {
         val at = shownAt(frame)
-        val to = within(Spot(at.x + dx, at.y + dy), frame.width, frame.height, screenWidth, screenHeight)
+        val to = within(Spot(at.x + dx, at.y + dy), frame.width, frame.height, screenWidth, screenHeight, top, side)
         frame.x = to.x
         frame.y = to.y
     }
@@ -232,9 +243,9 @@ class OpenWindows(desktop: Boolean, val places: MutableMap<String, Spot> = HashM
         var best = middle
         var least = Float.MAX_VALUE
         val left = MARGIN + ANCHOR
-        val top = TOP + ANCHOR
+        val top = top + ANCHOR
         for (i in 0..CLEAR_ACROSS) for (j in 0..CLEAR_DOWN) {
-            val s = Spot(left + (screenW - TOOLS - ANCHOR - left) * i / CLEAR_ACROSS, top + (screenH - ANCHOR * 2 - top) * j / CLEAR_DOWN)
+            val s = Spot(left + (screenW - side - ANCHOR - left) * i / CLEAR_ACROSS, top + (screenH - ANCHOR * 2 - top) * j / CLEAR_DOWN)
             val far = (s.x - middle.x) * (s.x - middle.x) + (s.y - middle.y) * (s.y - middle.y)
             if (far < least && clear(s)) {
                 least = far
@@ -254,34 +265,34 @@ class OpenWindows(desktop: Boolean, val places: MutableMap<String, Spot> = HashM
         const val MOST = 12
         /** From the screen's edges, and between frames placed side by side. */
         const val MARGIN = 10f
-        /** Below the status strip and left of the tools, where frames first go. */
-        private const val TOP = 66f
-        private const val TOOLS = 84f
+        /** What the bars take before they've been measured. */
+        internal const val TOP = 66f
+        internal const val SIDE = 92f
         /** How far a frame keeps from what was clicked. */
         private const val ANCHOR = 40f
         private const val CLEAR_ACROSS = 16
         private const val CLEAR_DOWN = 10
 
-        internal fun within(s: Spot, w: Float, h: Float, screenW: Float, screenH: Float) = Spot(
-            s.x.coerceAtMost(screenW - w - MARGIN).coerceAtLeast(minOf(MARGIN, (screenW - w).coerceAtLeast(0f))),
-            s.y.coerceAtMost(screenH - h - MARGIN).coerceAtLeast(minOf(MARGIN, (screenH - h).coerceAtLeast(0f))),
+        internal fun within(s: Spot, w: Float, h: Float, screenW: Float, screenH: Float, top: Float, side: Float) = Spot(
+            s.x.coerceAtMost(screenW - w - side).coerceAtLeast(minOf(MARGIN, (screenW - w).coerceAtLeast(0f))),
+            s.y.coerceAtMost(screenH - h - MARGIN).coerceAtLeast(minOf(top, (screenH - h).coerceAtLeast(0f))),
         )
 
         /**
          * Where a new frame [w] by [h] goes: its [kept] place unless that covers the [anchor] or a third of another
          * frame or of itself, else the place by an edge, another frame or the anchor that covers least, nearest to it.
          */
-        internal fun landing(w: Float, h: Float, screenW: Float, screenH: Float, others: List<Box>, kept: Spot?, card: Boolean, anchor: Spot?): Spot {
+        internal fun landing(w: Float, h: Float, screenW: Float, screenH: Float, top: Float, side: Float, others: List<Box>, kept: Spot?, card: Boolean, anchor: Spot?): Spot {
             fun box(s: Spot) = Box(s.x, s.y, w, h)
             if (kept != null) {
-                val at = within(kept, w, h, screenW, screenH)
+                val at = within(kept, w, h, screenW, screenH, top, side)
                 val b = box(at)
                 if ((anchor == null || !b.covers(anchor)) && others.none { b.shared(it) * 3 > minOf(w * h, it.w * it.h) }) return at
             }
             val left = MARGIN
-            val right = (screenW - TOOLS - w).coerceAtLeast(left)
+            val right = (screenW - side - w).coerceAtLeast(left)
             val bottom = (screenH - MARGIN - h).coerceAtLeast(MARGIN)
-            val top = TOP.coerceAtMost(bottom)
+            val top = top.coerceAtMost(bottom)
             val from = kept ?: Spot(if (card) right else left, top)
             val xs = arrayListOf(from.x, left, right)
             val ys = arrayListOf(from.y, top, bottom)

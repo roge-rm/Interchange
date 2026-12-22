@@ -79,6 +79,17 @@ private class GlyphPen(val scope: DrawScope, val u: Float, val dx: Float, val dy
     fun arc(x: Float, y: Float, r: Float, start: Float, sweep: Float) =
         scope.drawArc(tint, start, sweep, false, p(x - r, y - r), Size(2 * r * u, 2 * r * u), style = stroke)
 
+    /** A block seen from above, with an arrow round its front pointing left, or right when [mirrored]. */
+    private fun turningBlock(mirrored: Boolean) {
+        fun x(v: Float) = if (mirrored) 24f - v else v
+        shape(true, 12f, 1f, 18f, 4f, 12f, 7f, 6f, 4f)
+        shape(true, x(5.6f), 5.6f, x(11.3f), 8.4f, x(11.3f), 14.6f, x(5.6f), 11.8f)
+        shape(true, x(18.4f), 5.6f, x(12.7f), 8.4f, x(12.7f), 14.6f, x(18.4f), 11.8f)
+        val from = p(2f, 7f)
+        scope.drawArc(tint, if (mirrored) 30f else 20f, 130f, false, from, Size(20 * u, 13 * u), style = stroke)
+        shape(true, x(0.6f), 11.6f, x(7.2f), 14.6f, x(1.6f), 19f)
+    }
+
     fun draw(g: Glyph) {
         when (g) {
             Glyph.Inspect -> { circle(10f, 10f, 6f); line(14.5f, 14.5f, 20f, 20f, 2.5f) }
@@ -121,9 +132,9 @@ private class GlyphPen(val scope: DrawScope, val u: Float, val dx: Float, val dy
             Glyph.Speed -> { shape(true, 4f, 6f, 11f, 12f, 4f, 18f); shape(true, 12f, 6f, 19f, 12f, 12f, 18f) }
             Glyph.TurnLeft -> { arc(12f, 13f, 7f, 200f, 250f); open(3f, 7f, 5f, 11f, 9f, 9f) }
             Glyph.TurnRight -> { arc(12f, 13f, 7f, 90f, 250f); open(21f, 7f, 19f, 11f, 15f, 9f) }
-            // Turning the view: a tile of the map with an arrow going round behind it.
-            Glyph.ViewLeft -> { shape(false, 3f, 16f, 12f, 11.5f, 21f, 16f, 12f, 20.5f); arc(12f, 12f, 8f, 200f, 140f); open(3.2f, 4.8f, 4.5f, 9.3f, 9f, 8.6f) }
-            Glyph.ViewRight -> { shape(false, 3f, 16f, 12f, 11.5f, 21f, 16f, 12f, 20.5f); arc(12f, 12f, 8f, 200f, 140f); open(20.8f, 4.8f, 19.5f, 9.3f, 15f, 8.6f) }
+            // Turning the view: a block with an arrow the way its front goes.
+            Glyph.ViewLeft -> turningBlock(true)
+            Glyph.ViewRight -> turningBlock(false)
             Glyph.Remove -> { line(7f, 7f, 17f, 17f); line(17f, 7f, 7f, 17f) }
             Glyph.Lift -> { draw(Glyph.Rail); line(3f, 21f, 21f, 3f, 2.5f) }
             Glyph.Menu -> { line(5f, 7f, 19f, 7f, 2.5f); line(5f, 12f, 19f, 12f, 2.5f); line(5f, 17f, 19f, 17f, 2.5f) }

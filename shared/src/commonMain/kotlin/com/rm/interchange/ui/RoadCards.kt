@@ -59,7 +59,7 @@ fun GarageCard(view: WorldView, roster: Roster, depot: Int, year: Int, funds: Lo
                     BuyButton(price(e.cost) * vehicleCount, funds) { send(Command.BuyRoadVehicle(me, depot, e.id, if (cargo in e.cargoes) cargo else -1, vehicleCount, inherit)) }
                 }
                 VehicleCount(vehicleCount) { vehicleCount = it }
-                ActionButton(stringResource(Res.string.copy_one), strong = copying, onClick = { onCopy(vehicleCount) })
+                ActionButton(stringResource(Res.string.copy_one), lit = copying, onClick = { onCopy(vehicleCount) })
             },
             inDepot = {
                 for (v in view.roadVehicles.filter { it.depot == depot && it.inDepot }) {

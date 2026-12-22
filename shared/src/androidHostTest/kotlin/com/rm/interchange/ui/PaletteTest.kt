@@ -73,4 +73,20 @@ class PaletteTest {
         val c = DarkColors
         assertTrue(abs(difference(c.good, c.bad, deutan)) < abs(difference(SafeColors.good, SafeColors.bad, deutan)))
     }
+
+    private fun contrast(a: Color, b: Color): Double {
+        val (p, q) = listOf(a, b).map { 0.2126 * linear(it.red) + 0.7152 * linear(it.green) + 0.0722 * linear(it.blue) }.sortedDescending()
+        return (p + 0.05) / (q + 0.05)
+    }
+
+    @Test
+    fun theColourForOnStaysApartFromTheMainActionAndReads() {
+        for (c in listOf(DarkColors, SafeColors)) {
+            assertTrue(closest(listOf(c.lit, c.accent)) > 50, "action ${closest(listOf(c.lit, c.accent))}")
+            for (other in listOf(c.good, c.warn, c.bad)) assertTrue(closest(listOf(c.lit, other)) > 15, "status ${closest(listOf(c.lit, other))}")
+            assertTrue(contrast(c.lit, c.onLit) >= 4.5, "words ${contrast(c.lit, c.onLit)}")
+            assertTrue(contrast(c.lit, c.button) >= 2.8, "button ${contrast(c.lit, c.button)}")
+            assertTrue(contrast(c.lit, c.chrome.copy(alpha = 1f)) >= 3.0, "panel ${contrast(c.lit, c.chrome.copy(alpha = 1f))}")
+        }
+    }
 }

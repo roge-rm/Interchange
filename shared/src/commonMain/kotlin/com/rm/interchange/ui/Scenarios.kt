@@ -228,8 +228,8 @@ private fun LongField(value: String, label: String, onChange: (String) -> Unit) 
     OutlinedTextField(
         value, onChange, label = { Text(label) }, minLines = 4, maxLines = 10,
         colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = c.text, unfocusedTextColor = c.text, focusedBorderColor = c.accent, unfocusedBorderColor = c.chromeEdge,
-            focusedLabelColor = c.accent, unfocusedLabelColor = c.textDim, cursorColor = c.accent,
+            focusedTextColor = c.text, unfocusedTextColor = c.text, focusedBorderColor = c.lit, unfocusedBorderColor = c.chromeEdge,
+            focusedLabelColor = c.text, unfocusedLabelColor = c.textDim, cursorColor = c.text,
         ),
         modifier = Modifier.fillMaxWidth().typing(),
     )

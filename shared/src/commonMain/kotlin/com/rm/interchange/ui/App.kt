@@ -18,11 +18,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.State
@@ -1709,6 +1712,8 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         // enough to leave room for the buttons, and short enough to stay within the strip's first row.
         val density = LocalDensity.current
         var stripHeight by remember { mutableIntStateOf(0) }
+        val stripBottom = remember { mutableFloatStateOf(0f) }
+        val toolsLeft = remember { mutableFloatStateOf(Float.MAX_VALUE) }
         val windowPx = with(density) { maxWidth.toPx() }
         val rowPx = with(density) { CAMERA_ROW.dp.toPx() }
         val deepestPx = with(density) { (CAMERA_ROW + CAMERA_DEEPER).dp.toPx() }
@@ -1746,7 +1751,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     .windowInsetsPadding(safe.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(gap)
                     .then(if (twoLines) Modifier.fillMaxWidth() else Modifier)
-            }.onSizeChanged { stripHeight = it.height },
+            }.onSizeChanged { stripHeight = it.height }.onGloballyPositioned { stripBottom.value = it.boundsInParent().bottom },
         )
 
         // Under the strip, the latest news for a few seconds after it comes; a tap goes to where it happened.
@@ -2018,6 +2023,10 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         }
 
         // Someone watching only looks, so the building tools are left out.
+        // The desktop's windows keep off both bars.
+        SideEffect {
+            windows.keepClear(stripBottom.value / density.density + gap.value, if (layout.sideTools && me >= 0) (constraints.maxWidth - toolsLeft.value) / density.density + gap.value else 0f)
+        }
         if (layout.sideTools && me >= 0) {
             ToolBar(
                 tool.group, ::pickGroup, vertical = true, compact = compactTools, remove = tool == Tool.Remove, onRemove = ::pickRemove, editor = editor,
@@ -2025,7 +2034,8 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     .focusRequester(toolFocus)
                     .align(Alignment.CenterEnd)
                     .windowInsetsPadding(safe.only(WindowInsetsSides.End))
-                    .padding(gap),
+                    .padding(gap)
+                    .onGloballyPositioned { toolsLeft.value = it.boundsInParent().left },
             )
         }
 
