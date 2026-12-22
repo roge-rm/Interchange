@@ -11,9 +11,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.rm.interchange.res.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -25,6 +28,22 @@ internal fun MapTile(glyph: Glyph, label: String, selected: Boolean, side: Dp, e
         .semantics { contentDescription = label; this.selected = selected }
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
         GlyphIcon(glyph, if (selected) c.onLit else if (enabled) c.text else c.textDim.copy(alpha = 0.4f), Modifier.size(20.dp))
+    }
+}
+
+/** A [MapTile] with its name on it: next to the drawing in a side column, [under] it in a row. */
+@Composable
+internal fun MapToggle(glyph: Glyph, label: String, on: Boolean, under: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = LocalColors.current
+    val ink = if (on) c.onLit else c.text
+    val base = modifier.tooltip(label, longPress = true).clip(RoundedCornerShape(9.dp)).background(if (on) c.lit else c.button)
+        .semantics(mergeDescendants = true) { selected = on }.clickable(role = Role.Button, onClick = onClick)
+    if (under) Column(base.padding(horizontal = 2.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        GlyphIcon(glyph, ink, Modifier.size(18.dp))
+        WordFitText(label, TextStyle(fontSize = 10.sp, lineHeight = 11.sp), ink, textAlign = TextAlign.Center, maxLines = 2)
+    } else Row(base.heightIn(min = 32.dp).padding(horizontal = 7.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        GlyphIcon(glyph, ink, Modifier.size(18.dp))
+        WordFitText(label, TextStyle(fontSize = 13.sp, lineHeight = 14.sp), ink, textAlign = TextAlign.Start, maxLines = 2)
     }
 }
 

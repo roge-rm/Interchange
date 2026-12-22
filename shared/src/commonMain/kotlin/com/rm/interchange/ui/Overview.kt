@@ -69,6 +69,25 @@ internal class OverviewOptions {
     val image = mutableStateOf<MapImage?>(null)
     /** The game's published view when [image] was made, so it's made again only once the game's moved on. */
     var imageAt: Any? = null
+    /** The world's count of changed tiles when it was made. */
+    var imageTouches = -1
+        private set
+    private var making = false
+
+    /** Makes [image] again from the game now, unless that's under way. */
+    suspend fun refresh(runner: GameThread) {
+        if (making) return
+        making = true
+        try {
+            val at = runner.view
+            val (touches, snapshot) = mapRead(runner) { it.touches to MapSnapshot(it) }
+            image.value = withContext(overviewDispatcher) { MapImage(snapshot) }
+            imageAt = at
+            imageTouches = touches
+        } finally {
+            making = false
+        }
+    }
     val camera = OverviewCamera()
     val rail = mutableStateOf(true)
     val roads = mutableStateOf(true)
@@ -93,11 +112,14 @@ internal suspend fun <T> mapRead(runner: GameThread, read: (World) -> T): T = su
     runner.readOnGameThread { game -> if (continuation.isActive) continuation.resume(read(game.world)) }
 }
 
+/** The least height the map needs beside it for its toggles to have their names. */
+private val NAMED_FROM = 420.dp
+
 /** A square north-up map with compact controls in either orientation. */
 @Composable
 internal fun OverviewWindow(runner: GameThread, view: View, viewport: Size, options: OverviewOptions, roster: Roster, onVehicle: (Int, Int) -> Unit, onGo: (Float, Float) -> Unit, onClose: () -> Unit) {
     val c = LocalColors.current
-    var image by options.image
+    val image by options.image
     val traffic = remember(runner) { mutableStateOf<List<OverviewVehicle>>(emptyList()) }
     var selectedIndustry by remember { mutableIntStateOf(-1) }
     var showHelp by remember { mutableStateOf(false) }
@@ -135,13 +157,9 @@ internal fun OverviewWindow(runner: GameThread, view: View, viewport: Size, opti
     // Made again every couple of seconds while the game's publishing new views; a paused game keeps the one it has.
     LaunchedEffect(runner) {
         while (true) {
-            val at = runner.view
-            if (image == null || at !== options.imageAt) {
-                val snapshot = mapRead(runner) { MapSnapshot(it) }
-                image = withContext(overviewDispatcher) { MapImage(snapshot) }
-                options.imageAt = at
-            }
-            delay(2_000)
+            if (image == null || runner.view !== options.imageAt) options.refresh(runner)
+            // Not there yet if it was already being made.
+            delay(if (image == null) 100 else 2_000)
         }
     }
     LaunchedEffect(runner, modes) {
@@ -164,30 +182,41 @@ internal fun OverviewWindow(runner: GameThread, view: View, viewport: Size, opti
         me -> stringResource(Res.string.your_company)
         else -> current?.data?.companies?.firstOrNull { it.first == filter }?.second.orEmpty()
     }
-    val windowWidth = with(LocalDensity.current) { if (wide) minOf(screen.width.toDp(), screen.height.toDp() + 100.dp) else 480.dp }
+    val windowWidth = with(LocalDensity.current) { if (wide) minOf(screen.width.toDp(), screen.height.toDp() + 200.dp) else 480.dp }
     Window(stringResource(Res.string.overview_map), onClose, Glyph.Map, maxWidth = windowWidth, scrollable = false) {
         BoxWithConstraints {
             val tile = 34.dp
-            val layers: @Composable () -> Unit = {
-                MapTileGroup(wide) {
-                    MapTile(Glyph.Rail, stringResource(Res.string.map_rail), rail, tile) { rail = !rail }
-                    MapTile(Glyph.Road, stringResource(Res.string.map_roads), roads, tile) { roads = !roads }
-                    MapTile(Glyph.Station, stringResource(Res.string.map_stations), stations, tile) { stations = !stations }
-                    MapTile(Glyph.Factory, stringResource(Res.string.industries), industries, tile) { industries = !industries }
-                    MapTile(Glyph.Home, stringResource(Res.string.map_town_names), names, tile) { names = !names }
-                    MapTile(Glyph.Flag, stringResource(Res.string.map_company_colours), companies, tile) { companies = !companies }
+            // The layers and what moves, each with its name but on a phone on its side, which has no room for them.
+            class Layer(val glyph: Glyph, val label: String, val on: Boolean, val flip: () -> Unit)
+            val named = !wide || maxHeight >= NAMED_FROM
+            val column = if (named) 150.dp else 100.dp
+            val toggles: @Composable (List<Layer>, Int) -> Unit = { list, across ->
+                if (!named) MapTileGroup(true) { for (l in list) MapTile(l.glyph, l.label, l.on, tile, onClick = l.flip) }
+                else Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    for (row in list.chunked(across)) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        for (l in row) MapToggle(l.glyph, l.label, l.on, under = !wide, Modifier.weight(1f).fillMaxHeight(), l.flip)
+                    }
                 }
             }
+            val layers: @Composable () -> Unit = {
+                toggles(listOf(
+                    Layer(Glyph.Rail, stringResource(Res.string.map_rail), rail) { rail = !rail },
+                    Layer(Glyph.Road, stringResource(Res.string.map_roads), roads) { roads = !roads },
+                    Layer(Glyph.Station, stringResource(Res.string.map_stations), stations) { stations = !stations },
+                    Layer(Glyph.Factory, stringResource(Res.string.industries), industries) { industries = !industries },
+                    Layer(Glyph.Home, stringResource(Res.string.map_town_names), names) { names = !names },
+                    Layer(Glyph.Flag, stringResource(Res.string.map_company_colours), companies) { companies = !companies },
+                ), if (wide) 1 else 6)
+            }
             val trafficTiles: @Composable () -> Unit = {
-                MapTileGroup(wide) {
-                    val labels = listOf(Res.string.map_trains, Res.string.map_road_vehicles, Res.string.map_ships, Res.string.map_aircraft)
-                    val glyphs = listOf(Glyph.Train, Glyph.Bus, Glyph.Ship, Glyph.Air)
-                    for (mode in 0..3) MapTile(glyphs[mode], stringResource(labels[mode]), modes and (1 shl mode) != 0, tile) { modes = modes xor (1 shl mode) }
-                    MapTile(Glyph.Graph, stringResource(Res.string.map_cargo_flow), flow, tile) { flow = !flow }
-                    MapTile(Glyph.People, stringResource(Res.string.map_coverage), coverage, tile) { coverage = !coverage }
-                    MapTile(Glyph.Links, stringResource(Res.string.map_links), linksOn, tile) { linksOn = !linksOn }
-                    MapTile(Glyph.Briefcase, stringResource(Res.string.map_demand), demandOn, tile) { demandOn = !demandOn }
-                }
+                val labels = listOf(Res.string.map_trains, Res.string.map_road_vehicles, Res.string.map_ships, Res.string.map_aircraft)
+                val glyphs = listOf(Glyph.Train, Glyph.Bus, Glyph.Ship, Glyph.Air)
+                toggles((0..3).map { mode -> Layer(glyphs[mode], stringResource(labels[mode]), modes and (1 shl mode) != 0) { modes = modes xor (1 shl mode) } } + listOf(
+                    Layer(Glyph.Graph, stringResource(Res.string.map_cargo_flow), flow) { flow = !flow },
+                    Layer(Glyph.People, stringResource(Res.string.map_coverage), coverage) { coverage = !coverage },
+                    Layer(Glyph.Links, stringResource(Res.string.map_links), linksOn) { linksOn = !linksOn },
+                    Layer(Glyph.Briefcase, stringResource(Res.string.map_demand), demandOn) { demandOn = !demandOn },
+                ), if (wide) 1 else 4)
             }
             val companyPicker: @Composable (Modifier) -> Unit = { modifier ->
                 MapChoice(companyLabel, stringResource(Res.string.company), Glyph.Flag, modifier, companyIds,
@@ -251,12 +280,12 @@ internal fun OverviewWindow(runner: GameThread, view: View, viewport: Size, opti
                     }
                 }
             }
-            val mapSide = if (wide) minOf(maxHeight - 48.dp, maxWidth - 216.dp) else minOf(maxWidth, maxHeight - 168.dp)
+            val mapSide = if (wide) minOf(maxHeight - 48.dp, maxWidth - column * 2 - 16.dp) else minOf(maxWidth, maxHeight - 240.dp)
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (wide) {
                     Row(Modifier.fillMaxWidth().height(mapSide), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.width(100.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.width(column), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             layers()
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 MapTile(Glyph.Minus, stringResource(Res.string.map_zoom_out), false, tile, options.camera.zoom > options.camera.minZoom) { options.camera.move(Offset.Zero, 0.5f) }
@@ -265,7 +294,7 @@ internal fun OverviewWindow(runner: GameThread, view: View, viewport: Size, opti
                             }
                         }
                         map(Modifier.size(mapSide))
-                        Column(Modifier.width(100.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.width(column), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             trafficTiles()
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                                 MapTile(Glyph.Map, stringResource(Res.string.map_fit), false, tile) { options.camera.fit() }
