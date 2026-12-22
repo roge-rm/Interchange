@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -285,7 +286,8 @@ private fun groupKey(group: ToolGroup) = KeyAction.entries.first { it.group == g
  * The chosen group's tools as tabs, with a line under them naming the tool,
  * what it costs and its toggles ([extras]). Tools still to come are dimmed.
  * Folded, it's only the line, which opens it again. On a [compact] screen the
- * tabs are only their drawings.
+ * tabs are only their drawings, and [upright], beside the tools, they go two to
+ * a row with their names next to them.
  */
 @Composable
 fun ToolTray(
@@ -302,6 +304,7 @@ fun ToolTray(
     editor: Boolean = false,
     /** [detail] is a warning, shown in the warning colour. */
     warning: Boolean = false,
+    upright: Boolean = false,
     extras: @Composable RowScope.() -> Unit = {},
 ) {
     val c = LocalColors.current
@@ -309,7 +312,12 @@ fun ToolTray(
     val tools = if (tool == Tool.Remove) emptyList() else Tool.of(tool.group, editor)
     CapFontScale { ChromeBox(modifier) {
         Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (tools.size > 1 && !folded) {
+            if (tools.size > 1 && !folded && upright) for (pair in tools.chunked(2)) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (t in pair) UprightTab(t, t == tool, t.ready(editor), Modifier.weight(1f).fillMaxHeight()) { onTool(t) }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            } else if (tools.size > 1 && !folded) {
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (t in tools) {
                         val on = t == tool
@@ -349,12 +357,35 @@ fun ToolTray(
                 if (folded) GlyphIcon(tool.glyph, c.text, Modifier.size(24.dp))
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(tool.title), color = c.text, style = KitType.RowTitle, maxLines = 1)
-                    detail?.let { Text(it, color = if (warning) c.warn else c.textDim, style = KitType.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    detail?.let { Text(it, color = if (warning) c.warn else c.textDim, style = KitType.Dim, maxLines = if (upright) 3 else 1, overflow = TextOverflow.Ellipsis) }
                 }
                 extras()
             }
         }
     } }
+}
+
+/** A tool in the tray beside the tools, its name next to its drawing. */
+@Composable
+private fun UprightTab(tool: Tool, on: Boolean, ready: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = LocalColors.current
+    val title = stringResource(tool.title)
+    Row(
+        modifier
+            .tooltip(title, groupKey(tool.group))
+            .alpha(if (ready) 1f else 0.4f)
+            .clip(ButtonShape)
+            .background(if (on) c.lit else c.button)
+            .semantics(mergeDescendants = true) { selected = on }
+            .clickable(enabled = ready, role = Role.Tab, onClick = onClick)
+            .heightIn(min = 36.dp)
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        GlyphIcon(tool.glyph, if (on) c.onLit else c.text, Modifier.size(22.dp))
+        WordFitText(title, TextStyle(fontSize = 13.sp, lineHeight = 14.sp), if (on) c.onLit else c.text, textAlign = TextAlign.Start, maxLines = 2)
+    }
 }
 
 /** One of a row of choices across the tray, sharing the width with the others. */

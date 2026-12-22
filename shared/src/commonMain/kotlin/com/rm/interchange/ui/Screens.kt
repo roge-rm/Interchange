@@ -60,6 +60,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
@@ -735,7 +737,10 @@ private fun OverlayToggles(settings: Settings) {
     }
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TogglePill(stringResource(Res.string.snow_risk), settings.risk, Modifier.weight(1f).fillMaxHeight()) { settings.risk = it; settings.save() }
-        Spacer(Modifier.weight(1f))
+        if (desktopUi()) {
+            val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+            TogglePill(stringResource(Res.string.minimap), settings.showsMinimap(width), Modifier.weight(1f).fillMaxHeight()) { settings.minimap = it; settings.save() }
+        } else Spacer(Modifier.weight(1f))
     }
 }
 

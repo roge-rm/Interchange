@@ -222,4 +222,47 @@ class LabelsTest {
         assertEquals(2, drawn)
         assertEquals(1, atlas.take(atlas.gen)!!.list.size)
     }
+
+    @Test
+    fun aNameIsHitWhereItsDrawn() {
+        val l = labels()
+        l.add(20.5f, 10.5f, 3f, 1.4f, intArrayOf(8, 16, 100, 40), 1f, LabelBatch.TOWN, 7)
+        l.add(20.5f, 10.5f, 3f, 1.4f, intArrayOf(8, 16, 90, 20), 1f, LabelBatch.SIGN, 3)
+        l.add(26f, 8f, 1f, 0.8f, intArrayOf(8, 16, 60, 20), 1f, LabelBatch.SIGN, 4)
+        l.add(26f, 8f, 1f, 0.8f, intArrayOf(8, 16, 60, 20), 1f, LabelBatch.PAYMENT)
+        val b = l.batch(null)!!
+        for (turn in 0 until 4) {
+            val at = ViewAt(turn, 22f, 12f, 24f)
+            val out = FloatArray(b.count * LabelBatch.QUAD)
+            assertEquals(3, b.place(at, w, h, out))
+            for ((k, name) in listOf(MapName(LabelBatch.TOWN, 7), MapName(LabelBatch.SIGN, 4)).withIndex()) {
+                val x = out[k * LabelBatch.QUAD]
+                val y = out[k * LabelBatch.QUAD + 1]
+                val lw = out[k * LabelBatch.QUAD + 2]
+                val lh = out[k * LabelBatch.QUAD + 3]
+                assertEquals(name, b.nameAt(at, w, h, x + 1, y + 1), "turn $turn")
+                assertEquals(name, b.nameAt(at, w, h, x + lw - 1, y + lh - 1), "turn $turn")
+                assertNull(b.nameAt(at, w, h, x - 3, y + 1), "turn $turn")
+                assertNull(b.nameAt(at, w, h, x + 1, y + lh + 3), "turn $turn")
+                assertEquals(name, b.nameAt(at, w, h, x - 3, y - 3, reach = 4f), "turn $turn")
+            }
+        }
+    }
+
+    @Test
+    fun industriesGiveWayToTownsSignsAndEachOther() {
+        val l = labels()
+        val at = ViewAt(0, 32f, 24f, 12f)
+        l.add(32f, 24f, 0f, 0.8f, intArrayOf(0, 0, 120, 40), 1f, LabelBatch.TOWN, 1)
+        l.add(50f, 6f, 0f, 0.8f, intArrayOf(0, 0, 60, 20), 1f, LabelBatch.SIGN, 2)
+        l.add(33f, 24f, 0f, 0.8f, intArrayOf(0, 0, 60, 20), 1f, LabelBatch.INDUSTRY, 3)
+        l.add(50f, 7f, 0f, 0.8f, intArrayOf(0, 0, 60, 20), 1f, LabelBatch.INDUSTRY, 4)
+        l.add(20f, 36f, 0f, 0.8f, intArrayOf(0, 0, 60, 20), 1f, LabelBatch.INDUSTRY, 5)
+        l.add(20f, 37f, 0f, 0.8f, intArrayOf(0, 0, 60, 20), 1f, LabelBatch.INDUSTRY, 6)
+        val out = FloatArray(6 * LabelBatch.QUAD)
+        val b = l.batch(null)!!
+        assertEquals(3, b.place(at, w, h, out))
+        val q = 2 * LabelBatch.QUAD
+        assertEquals(MapName(LabelBatch.INDUSTRY, 5), b.nameAt(at, w, h, out[q] + 5, out[q + 1] + 5))
+    }
 }

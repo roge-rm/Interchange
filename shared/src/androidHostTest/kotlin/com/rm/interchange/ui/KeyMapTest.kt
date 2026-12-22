@@ -85,13 +85,13 @@ class KeyMapTest {
 
     @Test
     fun aFreeKeyTakesTheOldOnesPlace() {
-        val b = KeyBindings().bind(KeyAction.Rail, "r", "k")
-        assertEquals(KeyAction.Rail, b.action("k"))
+        val b = KeyBindings().bind(KeyAction.Rail, "r", "j")
+        assertEquals(KeyAction.Rail, b.action("j"))
         assertNull(b.action("r"))
-        assertEquals(listOf("k"), b.keysOf(KeyAction.Rail))
+        assertEquals(listOf("j"), b.keysOf(KeyAction.Rail))
         // The other keys of an action with more than one stay.
-        val pan = KeyBindings().bind(KeyAction.PanUp, "w", "k")
-        assertEquals(listOf("k", "up"), pan.keysOf(KeyAction.PanUp))
+        val pan = KeyBindings().bind(KeyAction.PanUp, "w", "j")
+        assertEquals(listOf("j", "up"), pan.keysOf(KeyAction.PanUp))
     }
 
     @Test

@@ -48,6 +48,8 @@ class Settings {
     var checklist by mutableStateOf(true)
     /** The map moves while the mouse is at an edge of the screen, on desktop. */
     var edgeScroll by mutableStateOf(false)
+    /** The small map on desktop, on or off; null till it's set, to go by the room there is. */
+    var minimap by mutableStateOf<Boolean?>(null)
     /** How big the interface is drawn on desktop, one of [INTERFACE_SIZES]. */
     var interfaceSize by mutableIntStateOf(100)
     /** What each table is sorted by. */
@@ -71,7 +73,7 @@ class Settings {
         files.write(FILE, ("language=$language\ncolours=${if (safeColours) "safe" else "standard"}\nautosave=$autosave\ngrid=$grid\nheights=$heights\nsnow=$snow\ncondition=$condition\nreserved=$reserved\npriority=$priority\nrisk=$risk\n" +
             "sound=$sound\nworld=$world\ntools=$tools\nmusic=$music\naudioOutput=${audioOutput.replace('\n', ' ').replace('\r', ' ')}\n" +
             "player=${playerName.replace('\n', ' ')}\naddress=${lastAddress.replace('\n', ' ')}\nclient=$client\n" +
-            "edgeScroll=$edgeScroll\ninterfaceSize=$interfaceSize\nsorts=${TableSort.write(sorts)}\nplaces=${OpenWindows.write(places)}\nkeys=${KeyMap.bindings.write()}\n" +
+            "edgeScroll=$edgeScroll\nminimap=${minimap ?: "auto"}\ninterfaceSize=$interfaceSize\nsorts=${TableSort.write(sorts)}\nplaces=${OpenWindows.write(places)}\nkeys=${KeyMap.bindings.write()}\n" +
             "checklist=$checklist\nchecklistGame=$checklistGame\nchecklistTicks=$checklistTicks\n" +
             "chapters=${chaptersWon.sorted().joinToString(",")}\n" +
             "rejoinAddress=${rejoin.address.replace('\n', ' ')}\nrejoinPort=${rejoin.port}\nrejoinCompany=${rejoin.company}\n" +
@@ -98,6 +100,7 @@ class Settings {
                     "heights" -> s.heights = v == "true"
                     "snow" -> s.snow = v == "true"
                     "edgeScroll" -> s.edgeScroll = v == "true"
+                    "minimap" -> s.minimap = v.toBooleanStrictOrNull()
                     "interfaceSize" -> v.toIntOrNull()?.let { if (it in INTERFACE_SIZES) s.interfaceSize = it }
                     "sorts" -> s.sorts.putAll(TableSort.read(v))
                     "places" -> s.places.putAll(OpenWindows.read(v))

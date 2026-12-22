@@ -6,12 +6,15 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -528,9 +531,16 @@ fun OutcomeWindow(world: World, onKeepPlaying: () -> Unit, onTitle: () -> Unit) 
 
 /** The industry kinds to place, across the editor's tray, scrolling. */
 @Composable
-fun RowScope.IndustryKinds(world: World, kind: String, onKind: (String) -> Unit) {
+fun RowScope.IndustryKinds(world: World, kind: String, wraps: Boolean = false, onKind: (String) -> Unit) {
     val lang = languageCode()
     val open = placeableKinds(world)
+    // A mouse can't push a row along, so for one they go down the page.
+    if (wraps) {
+        FlowRow(Modifier.weight(1f).heightIn(max = 260.dp).verticalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(KitSpace.Gap), verticalArrangement = Arrangement.spacedBy(KitSpace.Gap)) {
+            for (k in open) PictureChip(k.name(lang), k.key == kind, { IndustryPicture(k, it) }) { onKind(k.key) }
+        }
+        return
+    }
     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(KitSpace.Gap)) {
         for (k in open) PictureChip(k.name(lang), k.key == kind, { IndustryPicture(k, it) }) { onKind(k.key) }
     }

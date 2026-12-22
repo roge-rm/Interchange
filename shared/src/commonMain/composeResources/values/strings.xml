@@ -22,6 +22,11 @@
     <string name="date">%1$d %2$s %3$d</string>
 
     <!-- The strip along the top. -->
+    <string name="minimap">Minimap</string>
+    <string name="hide_minimap">Hide the minimap</string>
+    <string name="ground_flat">Flat, height %1$d</string>
+    <string name="ground_slope">Slope, height %1$d to %2$d</string>
+    <string name="money_back">%1$s back</string>
     <string name="overview_map">Map</string>
     <string name="map_description">Game map. Drag to move, pinch to zoom.</string>
     <string name="map_rail">Railways</string>

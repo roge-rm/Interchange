@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -159,6 +161,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import com.rm.interchange.sim.industryAt
 import com.rm.interchange.sim.approvalLevel
 import com.rm.interchange.map.rememberTownLabels
+import com.rm.interchange.map.IndustryLabel
+import com.rm.interchange.map.gl.MapName
 import com.rm.interchange.sim.World
 import com.rm.interchange.sim.WorldView
 import com.rm.interchange.sim.Warning
@@ -1117,13 +1121,22 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
     // the window has one the first time it opens.
     LaunchedEffect(runner) {
         snapshotFlow { mapSharp.value }.first { it }
-        val at = runner.view
-        val snapshot = mapRead(runner) { MapSnapshot(it) }
-        val made = withContext(overviewDispatcher) { MapImage(snapshot) }
-        // The window may have made a newer one if it opened first.
-        if (overviewOptions.image.value == null) {
-            overviewOptions.image.value = made
-            overviewOptions.imageAt = at
+        // The window may have made one if it opened first.
+        if (overviewOptions.image.value == null) overviewOptions.refresh(runner)
+    }
+    // The industries' names over the map, looked at again when the world's changed.
+    val lang = languageCode()
+    val industryLabels = remember(runner, world) { mutableStateOf<List<IndustryLabel>>(emptyList()) }
+    LaunchedEffect(runner, world, lang) {
+        var touches = -1
+        while (true) {
+            if (world.touches != touches) {
+                touches = world.touches
+                industryLabels.value = mapRead(runner) { w ->
+                    w.industries.filter { !it.closed }.map { IndustryLabel(it.id, it.x + 1f, it.y + 1f, industryName(w, it, lang)) }
+                }
+            }
+            delay(INDUSTRY_NAMES_MILLIS)
         }
     }
     var paused by remember { mutableStateOf(false) }
@@ -1363,6 +1376,38 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         (if (trackPiece == 0 || tool != Tool.Track) trackLine(me, start, end, removing)
         else pieceLine(world, me, start, end, worldPiece(LandPainter(world, view, view.halfWidth), trackPiece), removing)).copy(maglev = guideway, tube = tube)
 
+    /** What a tap at [at] with the tool in hand asks for; null for one that asks for nothing by itself. */
+    fun commandAt(at: Pick): Command? = when (tool) {
+        Tool.Track -> railFor(at, at)
+        Tool.Road -> roadLine(me, at, at, roadSurface, removing)
+        Tool.TramRails -> roadLine(me, at, at, roadSurface, removing, tram = true)
+        Tool.RoadStop -> Command.RoadStop(me, at.tileX, at.tileY)
+        Tool.Garage -> garageAt(world, me, at)
+        Tool.OneWay -> Command.RoadOneWay(me, at.tileX, at.tileY)
+        Tool.SaltDepot -> Command.SaltDepot(me, at.tileX, at.tileY)
+        Tool.Canal -> Command.Canal(me, at.tileX, at.tileY, at.tileX, at.tileY, removing)
+        Tool.Lock -> Command.Lock(me, at.tileX, at.tileY)
+        Tool.Dock -> Command.Dock(me, at.tileX, at.tileY)
+        Tool.Shipyard -> Command.Shipyard(me, at.tileX, at.tileY)
+        Tool.Buoy -> Command.Buoy(me, at.tileX, at.tileY)
+        Tool.Airport -> Command.Airport(me, at.tileX, at.tileY, airportKind, if (runwayAlongX) Track.X else Track.Y)
+        Tool.Wires -> if (onRail) trackLine(me, at, at, removing).let { Command.Wire(me, it.sx, it.sy, it.ex, it.ey, it.first, it.remove) } else null
+        Tool.Signals -> if (removing) signalAt(world, me, at, signalled = true)?.let { Command.SignalRun(me, at.tileX, at.tileY, at.tileX, at.tileY, it.piece, Signals.PLACED[signalKind], signalSpacing, true) }
+            else signalAt(world, me, at)?.copy(kind = Signals.PLACED[signalKind])
+        Tool.Waypoint -> Command.Waypoint(me, at.tileX, at.tileY)
+        Tool.PriorityTrack, Tool.PriorityRoad -> priorityRun(me, at, at, tool == Tool.PriorityRoad, !removing)
+        Tool.Tunnel -> if (!tube) Command.Tunnel(me, at.tileX, at.tileY, guideway) else null
+        Tool.SnowShed, Tool.SnowFence -> Command.SnowWorks(me, at.tileX, at.tileY, shed = tool == Tool.SnowShed)
+        Tool.Station -> stationPlan(me, at, at, stationAlongX).copy(maglev = guideway, tube = tube)
+        Tool.Depot -> depotAt(world, me, at).copy(maglev = guideway, tube = tube)
+        Tool.Clear -> Command.Clear(me, at.tileX, at.tileY)
+        Tool.Remove -> Command.Remove(me, at.tileX, at.tileY)
+        Tool.Raise, Tool.Lower -> Command.Terraform(me, at.x.roundToInt(), at.y.roundToInt(), tool == Tool.Raise)
+        Tool.Level -> Command.Level(me, at.tileX, at.tileY, at.tileX, at.tileY, cornerHeight(at))
+        Tool.Trees -> Command.PlantTrees(me, at.tileX, at.tileY, at.tileX, at.tileY)
+        else -> null
+    }
+
     val stationNumber = stringResource(Res.string.station_n, "%d")
     // Sends platforms at once, or holds them for a choice when picking is on and stations of ours are in reach.
     fun buildStation(p: Command.Station) {
@@ -1379,6 +1424,21 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 if (tool == Tool.Tunnel) return if (tube) null else world.companies.getOrNull(me)?.let { world.tunnelFrom(it, from.tileX, from.tileY, guideway) }?.let { intArrayOf(it.x0, it.y0, it.x1, it.y1) }
                 // A drag's line, which for a diagonal piece ends off the finger.
                 return plan?.let { intArrayOf(it.sx, it.sy, it.ex, it.ey) }
+            }
+            override val names: Boolean get() = tool == Tool.Inspect && pick == null && copyPick.value == null && cards.adding == null
+            override fun tapName(name: MapName, at: androidx.compose.ui.geometry.Offset, mouse: Boolean): Boolean {
+                // A finger is less sure, so a vehicle under the name comes first.
+                if (!mouse && vehicleAt(world, view, moving(runner), at.x, at.y, mapSize.width, mapSize.height) != NO_VEHICLE) return false
+                val anchor = Spot(at.x / cards.density, at.y / cards.density)
+                when {
+                    name.town -> windows.open(TownPane(name.id), anchor)
+                    name.station -> windows.open(Selection.Station(name.id), anchor)
+                    else -> {
+                        val ind = world.industries.getOrNull(name.id) ?: return false
+                        windows.open(Selection.Tile(ind.x, ind.y), anchor)
+                    }
+                }
+                return true
             }
             var start: Pick? = null
             // The height Level levels to, from where the drag starts.
@@ -1476,51 +1536,14 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                             else -> Selection.Tile(at.tileX, at.tileY)
                         }, androidx.compose.ui.geometry.Offset(at.screenX, at.screenY))
                     }
-                    Tool.Track -> { runner.request(railFor(at, at)); built() }
-                    Tool.Road -> { runner.request(roadLine(me, at, at, roadSurface, removing)); built() }
-                    Tool.TramRails -> { runner.request(roadLine(me, at, at, roadSurface, removing, tram = true)); built() }
-                    Tool.RoadStop -> { runner.request(Command.RoadStop(me, at.tileX, at.tileY)); built() }
-                    Tool.Garage -> { runner.request(garageAt(world, me, at)); built() }
-                    Tool.OneWay -> { runner.request(Command.RoadOneWay(me, at.tileX, at.tileY)); built() }
-                    Tool.SaltDepot -> { runner.request(Command.SaltDepot(me, at.tileX, at.tileY)); built() }
-                    Tool.Canal -> { runner.request(Command.Canal(me, at.tileX, at.tileY, at.tileX, at.tileY, removing)); built() }
-                    Tool.Lock -> { runner.request(Command.Lock(me, at.tileX, at.tileY)); built() }
-                    Tool.Dock -> { runner.request(Command.Dock(me, at.tileX, at.tileY)); built() }
-                    Tool.Shipyard -> { runner.request(Command.Shipyard(me, at.tileX, at.tileY)); built() }
-                    Tool.Buoy -> { runner.request(Command.Buoy(me, at.tileX, at.tileY)); built() }
-                    Tool.Airport -> Command.Airport(me, at.tileX, at.tileY, airportKind, if (runwayAlongX) Track.X else Track.Y).let { a ->
+                    Tool.Station -> (commandAt(at) as Command.Station).let { buildStation(it) }
+                    Tool.Airport -> (commandAt(at) as Command.Airport).let { a ->
                         val why = world.companies.getOrNull(me)?.let { world.airportRefusal(it, a) } ?: Refusal.NONE
                         // Sent anyway, as the check reads the world a few ticks early; the sim has the last word.
                         runner.request(a)
                         if (why != Refusal.NONE) refuse(why) else built()
                     }
-                    Tool.Wires -> if (onRail) { runner.request(trackLine(me, at, at, removing).let { Command.Wire(me, it.sx, it.sy, it.ex, it.ey, it.first, it.remove) }); built() }
-                    Tool.Signals -> if (removing) signalAt(world, me, at, signalled = true)?.let { runner.request(Command.SignalRun(me, at.tileX, at.tileY, at.tileX, at.tileY, it.piece, Signals.PLACED[signalKind], signalSpacing, true)); built() }
-                        else signalAt(world, me, at)?.let { runner.request(it.copy(kind = Signals.PLACED[signalKind])); built() }
-                    Tool.Waypoint -> { runner.request(Command.Waypoint(me, at.tileX, at.tileY)); built() }
-                    Tool.PriorityTrack, Tool.PriorityRoad -> priorityRun(me, at, at, tool == Tool.PriorityRoad, !removing).let { runner.request(it); built() }
-                    Tool.Tunnel -> if (!tube) { runner.request(Command.Tunnel(me, at.tileX, at.tileY, guideway)); built() }
-                    Tool.SnowShed, Tool.SnowFence -> { runner.request(Command.SnowWorks(me, at.tileX, at.tileY, shed = tool == Tool.SnowShed)); built() }
-                    Tool.Station -> buildStation(stationPlan(me, at, at, stationAlongX).copy(maglev = guideway, tube = tube))
-                    Tool.Depot -> {
-                        runner.request(depotAt(world, me, at).copy(maglev = guideway, tube = tube))
-                        built()
-                    }
-                    Tool.Clear -> { runner.request(Command.Clear(me, at.tileX, at.tileY)); built() }
-                    Tool.Remove -> { runner.request(Command.Remove(me, at.tileX, at.tileY)); built() }
-                    Tool.Raise, Tool.Lower -> {
-                        runner.request(Command.Terraform(me, at.x.roundToInt(), at.y.roundToInt(), tool == Tool.Raise))
-                        built()
-                    }
-                    Tool.Level -> {
-                        runner.request(Command.Level(me, at.tileX, at.tileY, at.tileX, at.tileY, cornerHeight(at)))
-                        built()
-                    }
-                    Tool.Trees -> {
-                        runner.request(Command.PlantTrees(me, at.tileX, at.tileY, at.tileX, at.tileY))
-                        built()
-                    }
-                    else -> {}
+                    else -> commandAt(at)?.let { runner.request(it); built() }
                 }
             }
             override fun dragStart(at: Pick) {
@@ -1602,19 +1625,14 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         if (tool == Tool.Wires && !onRail) null
         else if (tool == Tool.Wires) Track.line(world, p.sx, p.sy, p.ex, p.ey, p.first)?.let { it.size to it.sumOf { e -> world.build(Prices.WIRE, Mix.WIRE, e / 64) } }
         else world.railCost(p).let { (cost, n) -> if (cost < 0) null else n to cost }
-    } ?: roadPlan?.let { p -> world.roadCost(company, p).takeIf { it >= 0 }?.let { (maxOf(kotlin.math.abs(p.ex - p.sx), kotlin.math.abs(p.ey - p.sy)) + 1) to it } }
+    } ?: roadPlan?.let { p -> (if (p.tram) world.tramCost(p) else world.roadCost(company, p).takeIf { it >= 0 })?.let { (maxOf(kotlin.math.abs(p.ex - p.sx), kotlin.math.abs(p.ey - p.sy)) + 1) to it } }
         ?: canalPlan?.let { p -> world.canalCost(company, p).let { (cost, n) -> n to cost } }
         ?: clearPlan?.let { p -> world.clearCost(me, p).let { (cost, n) -> n to cost } }
         ?: removePlan?.let { p -> world.removeCost(me, p).let { (cost, n) -> n to cost } }
         ?: levelPlan?.let { p -> world.levelCost(p).let { (cost, n) -> n to cost } }
         ?: treePlan?.let { p -> world.plantCost(p).let { (cost, n) -> n to cost } }
         ?: signalPlan?.takeIf { !it.remove }?.let { p -> world.signalRunCost(p).let { (cost, n) -> n to cost } }
-        ?: stationPlan?.let { p ->
-            // A tile at a time, as the sim charges it, for the land and frost on each.
-            var cost = 0L
-            for (y in minOf(p.y0, p.y1)..maxOf(p.y0, p.y1)) for (x in minOf(p.x0, p.x1)..maxOf(p.x0, p.x1)) if (world.inside(x, y)) cost += world.build(if (p.tube) Hyperloop.PLATFORM else if (p.maglev) Maglev.PLATFORM else Prices.PLATFORM, Mix.PLATFORM, world.index(x, y))
-            ((kotlin.math.abs(p.x1 - p.x0) + 1) * (kotlin.math.abs(p.y1 - p.y0) + 1)) to cost
-        }
+        ?: stationPlan?.let { p -> world.stationCost(p)?.let { ((kotlin.math.abs(p.x1 - p.x0) + 1) * (kotlin.math.abs(p.y1 - p.y0) + 1)) to it } }
         ?: bridgePlan?.let { p -> world.bridgeCost(company, p).takeIf { it >= 0 }?.let { (maxOf(kotlin.math.abs(p.x1 - p.x0), kotlin.math.abs(p.y1 - p.y0)) + 1) to it } }
     // Building's free in the editor.
     val dragText = if (editor) null else dragged?.takeIf { it.first > 0 }?.let { (n, cost) ->
@@ -1699,12 +1717,13 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     place(into) {
                         draw(world, view, wv?.towns.orEmpty()) { Numbers.grouped(it.toLong()) }
                         if (wv != null) drawStations(world, view, wv.stations) { it.name.ifEmpty { stationNumber.replace("%d", (it.id + 1).toString()) } }
+                        drawIndustries(world, view, industryLabels.value)
                         if (wv != null) drawPayments(world, view, wv.payments, runner.tick, c.good) { moneyPattern.replace("%s", Numbers.grouped(it)) }
                     }
                 }
             },
         ) }
-        HoverTip(world, view, hover, mapSize, Modifier.matchParentSize())
+        HoverTip(runner, world, view, hover, mapSize, tool, { if (editor || me < 0) null else commandAt(it) }, money, Modifier.matchParentSize())
 
         // Keep the buttons and readings on separate lines when one row would crowd them.
         val twoLines = maxWidth < (if (onChat != null) 760.dp else 680.dp)
@@ -1714,6 +1733,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         var stripHeight by remember { mutableIntStateOf(0) }
         val stripBottom = remember { mutableFloatStateOf(0f) }
         val toolsLeft = remember { mutableFloatStateOf(Float.MAX_VALUE) }
+        val toolsTop = remember { mutableFloatStateOf(0f) }
         val windowPx = with(density) { maxWidth.toPx() }
         val rowPx = with(density) { CAMERA_ROW.dp.toPx() }
         val deepestPx = with(density) { (CAMERA_ROW + CAMERA_DEEPER).dp.toPx() }
@@ -1833,6 +1853,10 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             cards.adding = null
             if (!inspecting && !windows.desktop) windows.closeCards()
         }
+
+        val minimap = windows.desktop && settings.showsMinimap(maxWidth)
+        // The key handler outlives this pass, so it reads the width from here.
+        val nowWide = rememberUpdatedState(maxWidth)
 
         // Tabs and choices sit above the line, so folding the tray hides them. Remove's line is the whole tray.
         fun trayFolds(g: ToolGroup): Boolean {
@@ -1964,6 +1988,11 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 KeyAction.Map -> windows.open(Win.Map)
                 KeyAction.Finances -> windows.open(Win.Finances)
                 KeyAction.Overlays -> windows.open(Win.Overlays)
+                KeyAction.Minimap -> {
+                    if (!windows.desktop) return false
+                    settings.minimap = !settings.showsMinimap(nowWide.value)
+                    settings.save()
+                }
                 KeyAction.Vehicles, KeyAction.Industries, KeyAction.Companies, KeyAction.Save -> return onWindowKey(action)
                 KeyAction.Remove -> if (me >= 0) pickRemove() else return false
                 else -> return false
@@ -2035,7 +2064,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     .align(Alignment.CenterEnd)
                     .windowInsetsPadding(safe.only(WindowInsetsSides.End))
                     .padding(gap)
-                    .onGloballyPositioned { toolsLeft.value = it.boundsInParent().left },
+                    .onGloballyPositioned { val b = it.boundsInParent(); toolsLeft.value = b.left; toolsTop.value = b.top },
             )
         }
 
@@ -2065,28 +2094,9 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             )
         }
 
-        // On wide maps the selection docks beside the tool rail. The construction controls stay centred.
-        val dockSelection = layout.shape == ScreenShape.Wide && maxWidth >= 840.dp
-        val dockWidth = (maxWidth * 0.38f).coerceAtMost(400.dp)
-        Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .windowInsetsPadding(safe.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(gap)
-                // Kept below the status strip, so a tall card is cut to fit rather than running under it.
-                .padding(top = with(density) { stripHeight.toDp() })
-                .then(if (layout.sideTools) Modifier.padding(end = 80.dp) else Modifier)
-                .then(if (dockSelection) Modifier.fillMaxWidth() else Modifier),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(gap),
-        ) {
-            val trayWidth = Modifier.widthIn(max = TRAY_WIDTH.dp).fillMaxWidth()
-            // Measured after the tools below it, a card gets the height they leave.
-            val cardSize = if (dockSelection) {
-                Modifier.align(Alignment.End).widthIn(max = dockWidth).fillMaxWidth().weight(1f, fill = false)
-            } else trayWidth.weight(1f, fill = false)
-            // A phone's card. On desktop the window host draws them.
-            if (!windows.desktop) windows.card?.let { SelectionCard(cards, it, CardFeed(worldView.value, networkView.value, day, money), cardSize) }
+        // On desktop the tools' options open beside them, where the mouse is.
+        val besideTools = windows.desktop && layout.sideTools
+        val tray: @Composable (Modifier) -> Unit = { trayWidth ->
             if (tool.group != ToolGroup.Inspect && cards.adding == null) {
                 val refusedHere = refusal != Refusal.NONE && (tool == Tool.Bridge || tool == Tool.Airport)
                 // Costs are quoted for the tile at the middle of the screen, with a mark when its cold or the season raises them.
@@ -2141,7 +2151,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 val trayDetail = listOfNotNull(picked.takeUnless { refusedHere }, detail, markText.takeIf { detail != null && !editor && !refusedHere }).joinToString(stringResource(Res.string.list_join)).ifEmpty { null }
                 val trackOptions = mutableListOf<@Composable RowScope.() -> Unit>()
                 when (tool) {
-                    Tool.PlaceIndustry -> trackOptions += { CompositionLocalProvider(LocalSheets provides sheets) { IndustryKinds(world, industryKind) { industryKind = it } } }
+                    Tool.PlaceIndustry -> trackOptions += { CompositionLocalProvider(LocalSheets provides sheets) { IndustryKinds(world, industryKind, wraps = besideTools) { industryKind = it } } }
                     Tool.Track -> trackOptions += {
                         OptionButton(Glyph.TrackAuto, stringResource(Res.string.track_auto), trackPiece == 0) { trackPiece = 0 }
                         for ((k, piece) in VIEW_PIECES.withIndex()) OptionButton(PIECE_GLYPHS[k], pieceNames[k], trackPiece == piece) { trackPiece = piece }
@@ -2181,12 +2191,12 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                             ) { signalSpacing = it }
                         }
                         // Landscape has room across but little down, so kind and spacing share a row there.
-                        if (layout.sideTools) trackOptions += { kinds(); spacing(Modifier.weight(Signals.PLACED.size + 2f)) }
+                        if (layout.sideTools && !besideTools) trackOptions += { kinds(); spacing(Modifier.weight(Signals.PLACED.size + 2f)) }
                         else { trackOptions += kinds; trackOptions += { spacing(Modifier) } }
                     }
                     else -> {}
                 }
-                ToolTray(tool, ::pickTab, trayDetail, folded, { folded = it }, layout.compact, trayWidth, options = trackOptions, editor = editor, warning = editor && refused || !editor && refusedHere) {
+                ToolTray(tool, ::pickTab, trayDetail, folded, { folded = it }, layout.compact, trayWidth, options = trackOptions, editor = editor, warning = editor && refused || !editor && refusedHere, upright = besideTools) {
                     if (tool == Tool.PlaceIndustry) TrayToggle(Glyph.TurnRight, stringResource(Res.string.turn_industry), industryTurn != 0) { industryTurn = (industryTurn + 1) % 4 }
                     if (tool == Tool.Track || tool == Tool.Station || tool == Tool.Depot || tool == Tool.Bridge || tool == Tool.Tunnel || tool == Tool.Wires) {
                         if (world.maglevOpen()) TrayToggle(Glyph.Train, stringResource(Res.string.guideway), guideway) { kindPicked = if (guideway) TrackKind.RAIL else TrackKind.GUIDEWAY }
@@ -2203,6 +2213,52 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     }
                 }
             }
+        }
+        if (besideTools && me >= 0 && tool.group != ToolGroup.Inspect && cards.adding == null && toolsLeft.value < constraints.maxWidth) {
+            DisposableEffect(windows) { onDispose { windows.letGo("tools") } }
+            tray(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = with(density) { toolsTop.value.toDp() }, end = with(density) { (constraints.maxWidth - toolsLeft.value).toDp() } + gap)
+                    .width(TRAY_BESIDE.dp)
+                    .onGloballyPositioned { windows.keepOff("tools", it.boundsInParent(), density.density) },
+            )
+        }
+        if (minimap) {
+            DisposableEffect(windows) { onDispose { windows.letGo("minimap") } }
+            Minimap(
+                runner, world, view, mapSize, overviewOptions, onMap = { windows.open(Win.Map) }, onHide = { settings.minimap = false; settings.save() },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .windowInsetsPadding(safe.only(WindowInsetsSides.Start + WindowInsetsSides.Bottom))
+                    .padding(gap)
+                    .onGloballyPositioned { windows.keepOff("minimap", it.boundsInParent(), density.density) },
+            )
+        }
+
+        // On wide maps the selection docks beside the tool rail. The construction controls stay centred.
+        val dockSelection = layout.shape == ScreenShape.Wide && maxWidth >= 840.dp
+        val dockWidth = (maxWidth * 0.38f).coerceAtMost(400.dp)
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(safe.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                .padding(gap)
+                // Kept below the status strip, so a tall card is cut to fit rather than running under it.
+                .padding(top = with(density) { stripHeight.toDp() })
+                .then(if (layout.sideTools) Modifier.padding(end = 80.dp) else Modifier)
+                .then(if (dockSelection) Modifier.fillMaxWidth() else Modifier),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            val trayWidth = Modifier.widthIn(max = TRAY_WIDTH.dp).fillMaxWidth()
+            // Measured after the tools below it, a card gets the height they leave.
+            val cardSize = if (dockSelection) {
+                Modifier.align(Alignment.End).widthIn(max = dockWidth).fillMaxWidth().weight(1f, fill = false)
+            } else trayWidth.weight(1f, fill = false)
+            // A phone's card. On desktop the window host draws them.
+            if (!windows.desktop) windows.card?.let { SelectionCard(cards, it, CardFeed(worldView.value, networkView.value, day, money), cardSize) }
+            if (!besideTools) tray(trayWidth)
             if (!layout.sideTools && me >= 0) ToolBar(
                 tool.group, ::pickGroup, vertical = false, compact = compactTools, remove = tool == Tool.Remove, onRemove = ::pickRemove,
                 modifier = trayWidth.focusRequester(toolFocus), editor = editor,
@@ -2305,46 +2361,76 @@ private fun Modifier.letsGoOfText(): Modifier {
     }
 }
 
-/** The hover tip's line: an industry's name, or what's on the tile ([kind], as [tileKind] gives it) and its town. */
-private class TipText(val industry: String?, val kind: Any?, val town: String?)
+/**
+ * The hover tip's line: an industry's name, or what's on the tile ([kind], as [tileKind] gives it) and its town. Open
+ * ground has its [low] and [high] corners, and [cost] is what the tool in hand would take there.
+ */
+private class TipText(val industry: String?, val kind: Any?, val town: String?, val low: Int = -1, val high: Int = -1, val cost: Long? = null)
+
+/** Keeps windows off [r], in pixels at [density]. */
+private fun OpenWindows.keepOff(name: String, r: androidx.compose.ui.geometry.Rect, density: Float) = keepOff(name, r.left / density, r.top / density, r.width / density, r.height / density)
 
 /**
  * What's under the mouse, a line by the pointer once it's rested there a moment: the industry, or what's on the tile
- * and the town it's in.
+ * and the town it's in, the lie of open ground, and what [command] says a press with the [tool] would do costs. Worked
+ * out on the game thread, and only for another tile or another thing to build.
  */
 @Composable
-private fun HoverTip(world: World, view: View, hover: State<androidx.compose.ui.geometry.Offset?>, size: androidx.compose.ui.geometry.Size, modifier: Modifier) {
+private fun HoverTip(
+    runner: GameThread, world: World, view: View, hover: State<androidx.compose.ui.geometry.Offset?>, size: androidx.compose.ui.geometry.Size,
+    tool: Tool, command: (Pick) -> Command?, funds: Long, modifier: Modifier,
+) {
     val at = hover.value
     val lang = languageCode()
     var tip by remember { mutableStateOf<TipText?>(null) }
-    LaunchedEffect(at) {
-        tip = null
-        if (at == null) return@LaunchedEffect
-        delay(HOVER_MILLIS)
-        // The world's lists change on the sim's thread as this reads them, so a read that trips over that shows no tip.
-        tip = try {
-            view.pick(world, at.x, at.y, size.width, size.height)?.let { p ->
-                val i = world.index(p.tileX, p.tileY)
-                val industry = world.industryAt(i)
-                if (industry != null) TipText(industryName(world, industry, lang), null, null)
-                else TipText(null, tileKind(world, p.tileX, p.tileY, lang), world.towns.getOrNull(world.townOf[i].toInt())?.name)
-            }
-        } catch (_: ConcurrentModificationException) {
-            null
-        } catch (_: IndexOutOfBoundsException) {
-            null
+    var shown by remember { mutableStateOf<Any?>(null) }
+    LaunchedEffect(at, tool) {
+        val spot = at?.let { view.pick(world, it.x, it.y, size.width, size.height) }
+        if (spot == null) {
+            tip = null
+            shown = null
+            return@LaunchedEffect
         }
+        val x = spot.tileX
+        val y = spot.tileY
+        // Commands are looked up on lists the game thread changes, so one that trips over that has no cost.
+        val c = try { command(spot) } catch (_: ConcurrentModificationException) { null } catch (_: IndexOutOfBoundsException) { null }
+        val key = Triple(x to y, tool, c)
+        if (key == shown) return@LaunchedEffect
+        tip = null
+        shown = null
+        delay(if (tool == Tool.Inspect) HOVER_MILLIS else TOOL_HOVER_MILLIS)
+        tip = mapRead(runner) { w ->
+            val i = w.index(x, y)
+            val industry = w.industryAt(i)
+            val cost = c?.let { w.quote(it) }
+            if (industry != null) TipText(industryName(w, industry, lang), null, null, cost = cost)
+            else {
+                val kind = tileKind(w, x, y, lang)
+                val town = w.towns.getOrNull(w.townOf[i].toInt())?.name
+                if (kind != Res.string.kind_land) TipText(null, kind, town, cost = cost)
+                else intArrayOf(w.heightAt(x, y), w.heightAt(x + 1, y), w.heightAt(x, y + 1), w.heightAt(x + 1, y + 1)).let { TipText(null, kind, town, it.min(), it.max(), cost) }
+            }
+        }
+        shown = key
     }
     val t = tip ?: return
     val a = at ?: return
     val kind = t.kind?.let { if (it is StringResource) stringResource(it) else it as String }
-    val text = t.industry ?: listOfNotNull(kind, t.town).joinToString(" · ")
+    val slope = if (t.low < 0) null else if (t.low == t.high) stringResource(Res.string.ground_flat, t.low) else stringResource(Res.string.ground_slope, t.low, t.high)
+    val cost = t.cost?.let { if (it < 0) stringResource(Res.string.money_back, money(-it)) else money(it) }
+    val text = t.industry ?: listOfNotNull(kind, slope, t.town).joinToString(" · ")
     val c = LocalColors.current
     val gap = with(LocalDensity.current) { 16.dp.toPx() }
     // By the pointer, below and to the right, or the other side where it would go off the screen.
     androidx.compose.ui.layout.Layout(
         content = {
-            ChromeBox { Text(text, color = c.text, style = KitType.Body, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) }
+            ChromeBox {
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(text, color = c.text, style = KitType.Body, maxLines = 1)
+                    if (cost != null) Text(cost, color = if (t.cost > funds) c.bad else c.text, style = KitType.Body, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
         },
         modifier = modifier,
     ) { measurables, constraints ->
@@ -2595,6 +2681,8 @@ private val EDITOR_DRAGS = setOf(Tool.Raise, Tool.Lower, Tool.Level, Tool.Trees,
 
 /** The widest the trays and the bottom tool bar go. */
 private const val TRAY_WIDTH = 480
+/** How wide the tools' options are beside the tools. */
+private const val TRAY_BESIDE = 296
 
 /** The glyph on the tray's button for each road surface, airport kind, bridge style and signal kind, by its number. */
 private val SURFACE_GLYPHS = listOf(Glyph.RoadDirt, Glyph.RoadGravel, Glyph.Road, Glyph.RoadHighway)
@@ -2641,6 +2729,10 @@ private fun soundTop(traction: Int, t: TrainView) = if (traction == Traction.DUA
 
 /** How long the mouse rests over the map before its tip shows. */
 private const val HOVER_MILLIS = 500L
+/** The same with a tool in hand. */
+private const val TOOL_HOVER_MILLIS = 200L
+/** How often the industries' names are looked at again. */
+private const val INDUSTRY_NAMES_MILLIS = 5_000L
 
 /** How much a press of + or - zooms by. */
 private const val KEY_ZOOM = 1.25f

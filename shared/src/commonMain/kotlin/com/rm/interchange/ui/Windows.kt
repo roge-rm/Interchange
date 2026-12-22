@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.math.abs
@@ -100,6 +101,8 @@ class OpenWindows(desktop: Boolean, val places: MutableMap<String, Spot> = HashM
         private set
     var side by mutableFloatStateOf(SIDE)
         private set
+    /** Kept free too: what else the game screen shows, as the tools' options and the small map, by name. */
+    private val kept = mutableStateMapOf<String, Box>()
     private var screenWidth = 0f
     private var screenHeight = 0f
 
@@ -195,6 +198,14 @@ class OpenWindows(desktop: Boolean, val places: MutableMap<String, Spot> = HashM
         this.side = maxOf(side, MARGIN)
     }
 
+    /** Keeps windows off the box at ([x], [y]), [w] by [h] dp, for as long as [name] has it. */
+    fun keepOff(name: String, x: Float, y: Float, w: Float, h: Float) {
+        val b = kept[name]
+        if (b == null || b.x != x || b.y != y || b.w != w || b.h != h) kept[name] = Box(x, y, w, h)
+    }
+
+    fun letGo(name: String) { kept.remove(name) }
+
     private fun floating() = list.filter { !it.modal }
 
     private fun boxes(but: Frame?) = floating().filter { it !== but && it.placed }.map { f ->
@@ -209,7 +220,7 @@ class OpenWindows(desktop: Boolean, val places: MutableMap<String, Spot> = HashM
         frame.width = width
         frame.height = height
         if (!frame.placed) {
-            val at = landing(width, height, screenW, screenH, top, side, boxes(frame), places[frame.place], frame.pane?.card == true, frame.anchor)
+            val at = landing(width, height, screenW, screenH, top, side, boxes(frame), places[frame.place], frame.pane?.card == true, frame.anchor, kept.values)
             frame.x = at.x
             frame.y = at.y
             frame.placed = true
@@ -217,12 +228,12 @@ class OpenWindows(desktop: Boolean, val places: MutableMap<String, Spot> = HashM
         return shownAt(frame)
     }
 
-    private fun shownAt(f: Frame) = within(Spot(f.x, f.y), f.width, f.height, screenWidth, screenHeight, top, side)
+    private fun shownAt(f: Frame) = within(Spot(f.x, f.y), f.width, f.height, screenWidth, screenHeight, top, side, kept.values)
 
     /** Drags [frame] by ([dx], [dy]) from where it's drawn. */
     fun drag(frame: Frame, dx: Float, dy: Float) {
         val at = shownAt(frame)
-        val to = within(Spot(at.x + dx, at.y + dy), frame.width, frame.height, screenWidth, screenHeight, top, side)
+        val to = within(Spot(at.x + dx, at.y + dy), frame.width, frame.height, screenWidth, screenHeight, top, side, kept.values)
         frame.x = to.x
         frame.y = to.y
     }
@@ -237,7 +248,7 @@ class OpenWindows(desktop: Boolean, val places: MutableMap<String, Spot> = HashM
     fun clearSpot(screenW: Float, screenH: Float): Spot {
         val middle = Spot(screenW / 2, screenH / 2)
         if (!desktop) return middle
-        val over = boxes(null)
+        val over = boxes(null) + kept.values
         fun clear(s: Spot) = over.none { it.covers(s) }
         if (clear(middle)) return middle
         var best = middle
@@ -273,6 +284,35 @@ class OpenWindows(desktop: Boolean, val places: MutableMap<String, Spot> = HashM
         private const val CLEAR_ACROSS = 16
         private const val CLEAR_DOWN = 10
 
+        /** [within] the bars, and moved as little as it takes to be off [blocks]; over the least of them if it can't be. */
+        internal fun within(s: Spot, w: Float, h: Float, screenW: Float, screenH: Float, top: Float, side: Float, blocks: Collection<Box>): Spot {
+            val at = within(s, w, h, screenW, screenH, top, side)
+            fun over(p: Spot) = Box(p.x, p.y, w, h).let { b -> blocks.fold(0f) { a, o -> a + b.shared(o) } }
+            if (over(at) == 0f) return at
+            val xs = arrayListOf(at.x)
+            val ys = arrayListOf(at.y)
+            for (o in blocks) {
+                xs += o.x - w - MARGIN
+                xs += o.x + o.w + MARGIN
+                ys += o.y - h - MARGIN
+                ys += o.y + o.h + MARGIN
+            }
+            var best = at
+            var covered = Float.MAX_VALUE
+            var moved = Float.MAX_VALUE
+            for (x in xs) for (y in ys) {
+                val p = within(Spot(x, y), w, h, screenW, screenH, top, side)
+                val c = over(p)
+                val m = abs(p.x - at.x) + abs(p.y - at.y)
+                if (c < covered || c == covered && m < moved) {
+                    best = p
+                    covered = c
+                    moved = m
+                }
+            }
+            return best
+        }
+
         internal fun within(s: Spot, w: Float, h: Float, screenW: Float, screenH: Float, top: Float, side: Float) = Spot(
             s.x.coerceAtMost(screenW - w - side).coerceAtLeast(minOf(MARGIN, (screenW - w).coerceAtLeast(0f))),
             s.y.coerceAtMost(screenH - h - MARGIN).coerceAtLeast(minOf(top, (screenH - h).coerceAtLeast(0f))),
@@ -281,11 +321,12 @@ class OpenWindows(desktop: Boolean, val places: MutableMap<String, Spot> = HashM
         /**
          * Where a new frame [w] by [h] goes: its [kept] place unless that covers the [anchor] or a third of another
          * frame or of itself, else the place by an edge, another frame or the anchor that covers least, nearest to it.
+         * It keeps off [blocks] if there's room.
          */
-        internal fun landing(w: Float, h: Float, screenW: Float, screenH: Float, top: Float, side: Float, others: List<Box>, kept: Spot?, card: Boolean, anchor: Spot?): Spot {
+        internal fun landing(w: Float, h: Float, screenW: Float, screenH: Float, top: Float, side: Float, others: List<Box>, kept: Spot?, card: Boolean, anchor: Spot?, blocks: Collection<Box> = emptyList()): Spot {
             fun box(s: Spot) = Box(s.x, s.y, w, h)
             if (kept != null) {
-                val at = within(kept, w, h, screenW, screenH, top, side)
+                val at = within(kept, w, h, screenW, screenH, top, side, blocks)
                 val b = box(at)
                 if ((anchor == null || !b.covers(anchor)) && others.none { b.shared(it) * 3 > minOf(w * h, it.w * it.h) }) return at
             }
@@ -296,7 +337,7 @@ class OpenWindows(desktop: Boolean, val places: MutableMap<String, Spot> = HashM
             val from = kept ?: Spot(if (card) right else left, top)
             val xs = arrayListOf(from.x, left, right)
             val ys = arrayListOf(from.y, top, bottom)
-            for (o in others) {
+            for (o in others + blocks) {
                 xs += o.x + o.w + MARGIN
                 xs += o.x - w - MARGIN
                 ys += o.y
@@ -319,6 +360,10 @@ class OpenWindows(desktop: Boolean, val places: MutableMap<String, Spot> = HashM
                 for (o in others) {
                     val s = b.shared(o)
                     if (s > 0f) cost += 1f + 10f * s / (w * h)
+                }
+                for (o in blocks) {
+                    val s = b.shared(o)
+                    if (s > 0f) cost += 40f + 10f * s / (w * h)
                 }
                 if (anchor != null && b.covers(anchor)) cost += 20f
                 if (cost < least) {

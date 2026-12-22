@@ -13,6 +13,11 @@
     </string-array>
     <string name="date">%1$d %2$s %3$d</string>
 
+    <string name="minimap">Mini-carte</string>
+    <string name="hide_minimap">Masquer la mini-carte</string>
+    <string name="ground_flat">Plat, altitude %1$d</string>
+    <string name="ground_slope">Pente, altitude %1$d à %2$d</string>
+    <string name="money_back">%1$s de retour</string>
     <string name="overview_map">Carte</string>
     <string name="map_description">Carte du jeu. Glissez pour déplacer, pincez pour zoomer.</string>
     <string name="map_rail">Voies ferrées</string>

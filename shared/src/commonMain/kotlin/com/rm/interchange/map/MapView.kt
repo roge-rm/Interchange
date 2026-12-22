@@ -8,6 +8,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.rm.interchange.map.gl.GlMapSurface
 import com.rm.interchange.map.gl.GlScene
 import com.rm.interchange.map.gl.MapLabels
+import com.rm.interchange.map.gl.MapName
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.isSpecified
@@ -31,7 +33,9 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -53,6 +57,10 @@ interface MapInput {
     /** Whether a one finger drag uses the tool. Otherwise it moves the map. */
     val drags: Boolean
     fun tap(at: Pick) {}
+    /** Whether a tap on a town's, station's or industry's name takes it over what's behind. */
+    val names: Boolean get() = false
+    /** A tap on [name] at [at], in pixels, by a [mouse] or a finger; false to leave it to [tap]. */
+    fun tapName(name: MapName, at: Offset, mouse: Boolean): Boolean = false
     fun dragStart(at: Pick) {}
     fun dragTo(at: Pick) {}
     fun dragEnd() {}
@@ -151,6 +159,12 @@ fun MapView(
         currentInput.tap(it)
         if (currentInput.builds != builds) gl.edited(view.turn, area[0], area[1], area[2], area[3], mark)
     }
+    // The name drawn at a point, within [reach] of it, if a tap there would take it.
+    fun nameAt(x: Float, y: Float, w: Float, h: Float, reach: Float): MapName? {
+        if (!currentInput.names) return null
+        val s = gl.shown ?: return null
+        return s.labels?.nameAt(s.at, w.toInt(), h.toInt(), x, y, reach)
+    }
     // The end of a drag that used the tool from [a] to [b].
     fun dragEnd(a: Pick?, b: Pick?) {
         val mark = gl.editMark(view.turn)
@@ -232,7 +246,11 @@ fun MapView(
             override fun release() {
                 if (!down) return
                 down = false
-                if (using) dragEnd(from, to) else (at() ?: from)?.let { tapAt(it) }
+                if (using) dragEnd(from, to) else {
+                    val c = Gamepad.cursor.value
+                    val name = if (c.isSpecified && drawn[0] > 0f) nameAt(c.x, c.y, drawn[0], drawn[1], 0f) else null
+                    if (name == null || !currentInput.tapName(name, c, mouse = false)) (at() ?: from)?.let { tapAt(it) }
+                }
                 using = false
             }
 
@@ -327,12 +345,18 @@ fun MapView(
                     event.changes.forEach { it.consume() }
                 }
                 when (mode) {
-                    Mode.Undecided -> view.pick(world, start.x, start.y, w, h)?.let { tapAt(it) }
+                    Mode.Undecided -> {
+                        val mouse = down.type == PointerType.Mouse
+                        val name = nameAt(start.x, start.y, w, h, if (mouse) 0f else NAME_REACH.dp.toPx())
+                        if (name == null || !currentInput.tapName(name, start, mouse)) view.pick(world, start.x, start.y, w, h)?.let { tapAt(it) }
+                    }
                     Mode.Using -> dragEnd(from, to)
                     else -> {}
                 }
             }
         }
+    // Whether the mouse is over a name it would open.
+    val overName = remember(world) { mutableStateOf(false) }
     // The mouse wheel and the pointer resting over the map.
     val mouse = Modifier.pointerInput(world, view) {
         awaitPointerEventScope {
@@ -349,7 +373,14 @@ fun MapView(
                         currentHover(null)
                     }
                     PointerEventType.Enter, PointerEventType.Move ->
-                        currentHover(if (p.type == PointerType.Mouse && !p.pressed) p.position else null)
+                        if (p.type == PointerType.Mouse && !p.pressed) {
+                            val name = nameAt(p.position.x, p.position.y, size.width.toFloat(), size.height.toFloat(), 0f)
+                            overName.value = name != null
+                            // A name says what it is.
+                            currentHover(if (name == null) p.position else null)
+                        } else currentHover(null)
+                    // Sent when the screen lays itself out again, with the mouse where it was.
+                    PointerEventType.Unknown -> {}
                     else -> currentHover(null)
                 }
             }
@@ -411,7 +442,7 @@ fun MapView(
     Box(modifier) {
         GlMapSurface(gl, page.toArgb(), Modifier.matchParentSize())
         // Its own layer, so its frames draw only the map, not the GL surface's view or what's over it, as the overview.
-        Canvas(Modifier.matchParentSize().graphicsLayer {}.then(mouse).then(touch), onDraw = paint)
+        Canvas(Modifier.matchParentSize().graphicsLayer {}.pointerHoverIcon(if (overName.value) PointerIcon.Hand else PointerIcon.Default).then(mouse).then(touch), onDraw = paint)
     }
 }
 
@@ -471,6 +502,9 @@ private const val FADE_MILLIS = 180
 
 /** How much a notch of the mouse wheel zooms by. */
 private const val WHEEL_ZOOM = 1.15f
+
+/** How far outside a name a finger still taps it, in dp. */
+private const val NAME_REACH = 4
 
 /** The gamepad cursor's radius, in dp. */
 private const val CURSOR_DP = 11

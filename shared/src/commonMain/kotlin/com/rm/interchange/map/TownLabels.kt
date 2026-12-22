@@ -94,7 +94,7 @@ class TownLabels(private val measurer: TextMeasurer, private val back: Color, pr
                 drawText(name, topLeft = Offset(w / 2 - name.size.width / 2f, pad / 2))
                 if (count != null) drawText(count, topLeft = Offset(w / 2 - count.size.width / 2f, pad / 2 + name.size.height))
             } ?: continue
-            labels.add(x, y, ground, TOWN_LIFT, rect, 1f, LabelBatch.TOWN)
+            labels.add(x, y, ground, TOWN_LIFT, rect, 1f, LabelBatch.TOWN, t.id)
         }
     }
 
@@ -128,7 +128,36 @@ class TownLabels(private val measurer: TextMeasurer, private val back: Color, pr
                 drawRoundRect(colour.copy(alpha = 0.85f), Offset.Zero, Size(w, h), CornerRadius(h / 2))
                 drawText(text, topLeft = Offset(padX, padY))
             } ?: continue
-            labels.add(st.x, st.y, ground, SIGN_LIFT, rect, 1f, LabelBatch.SIGN)
+            labels.add(st.x, st.y, ground, SIGN_LIFT, rect, 1f, LabelBatch.SIGN, st.id)
+        }
+    }
+
+    private val industryNames = HashMap<String, TextLayoutResult>()
+
+    /**
+     * Each industry's name once the map's far enough out that the buildings are hard to tell apart, small and dim, and
+     * left off where it would cover a town's, a sign or another. Call after [drawStations].
+     */
+    fun DrawScope.drawIndustries(world: World, view: View, industries: List<IndustryLabel>) {
+        val labels = sink ?: return
+        if (view.halfWidth >= INDUSTRIES_BELOW) return
+        val padX = 4f * density
+        val padY = 1.5f * density
+        for (ind in industries) {
+            val vx = view.toViewX(ind.x, ind.y)
+            val vy = view.toViewY(ind.x, ind.y)
+            val sx = view.screenX(vx, vy, size.width)
+            val ground = groundHeight(world, ind.x, ind.y)
+            val sy = view.screenY(vx, vy, ground, size.height) - view.halfWidth * TOWN_LIFT
+            if (sx < -200f || sx > size.width + 200f || sy < -60f || sy > size.height + 60f) continue
+            val label = industryNames.getOrPut(ind.name) { measurer.measure(ind.name, TextStyle(color = dim, fontSize = 10.sp)) }
+            val w = label.size.width + padX * 2
+            val h = label.size.height + padY * 2
+            val rect = image("i\u0000${ind.name}\u0000${back.value}\u0000${dim.value}", w, h) {
+                drawRoundRect(back.copy(alpha = 0.7f), Offset.Zero, Size(w, h), CornerRadius(4f * density))
+                drawText(label, topLeft = Offset(padX, padY))
+            } ?: continue
+            labels.add(ind.x, ind.y, ground, TOWN_LIFT, rect, 1f, LabelBatch.INDUSTRY, ind.id)
         }
     }
 
@@ -164,6 +193,8 @@ class TownLabels(private val measurer: TextMeasurer, private val back: Color, pr
         private const val CLOSE = 16f
         /** From this close, station signs show. */
         private const val SIGNS_FROM = 8f
+        /** Further out than this, industries' names show. */
+        private const val INDUSTRIES_BELOW = 24f
         /** Further out than this, town names are smaller. */
         private const val SMALL_BELOW = 8f
         /** How far above its anchor a town name's bottom sits, in half tile widths; a station sign's. */
@@ -171,6 +202,9 @@ class TownLabels(private val measurer: TextMeasurer, private val back: Color, pr
         private const val SIGN_LIFT = 0.8f
     }
 }
+
+/** An industry's [name], over its middle. */
+class IndustryLabel(val id: Int, val x: Float, val y: Float, val name: String)
 
 fun companyColour(company: Int): Color = (if (com.rm.interchange.ui.Palette.safe) com.rm.interchange.ui.SAFE_COMPANY_COLOURS else com.rm.interchange.ui.STANDARD_COMPANY_COLOURS).let { it[company.mod(it.size)] }
 

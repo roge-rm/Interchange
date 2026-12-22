@@ -185,6 +185,35 @@ class OpenWindowsTest {
     }
 
     @Test
+    fun staysOffTheToolsOptionsAndTheSmallMap() {
+        val w = OpenWindows(true)
+        w.keepClear(66f, 92f)
+        val small = Spot(10f, H - 150f)
+        w.keepOff("minimap", small.x, small.y, 268f, 140f)
+        for (p in listOf(train, station, TownPane(1), Win.Vehicles)) {
+            w.open(p)
+            assertTrue(apart(w.lay(p), 380f, 400f, small, 268f, 140f), "$p lands on the small map")
+        }
+        // Dragged at it, it stops at the edge.
+        w.drag(w.frame(train), -4000f, 4000f)
+        assertTrue(apart(w.lay(train), 380f, 400f, small, 268f, 140f))
+        // The options open where one is, so it moves over, and goes back once they're put away.
+        w.drag(w.frame(station), 4000f, -4000f)
+        val before = w.lay(station)
+        val options = Spot(W - 92f - 296f, 200f)
+        w.keepOff("tools", options.x, options.y, 296f, 300f)
+        assertTrue(apart(w.lay(station), 380f, 400f, options, 296f, 300f))
+        assertTrue(apart(w.lay(station), 380f, 400f, small, 268f, 140f))
+        w.letGo("tools")
+        assertEquals(before, w.lay(station))
+        // With no room beside them it covers as little as it can and stays on the screen.
+        w.keepOff("tools", options.x, options.y, 296f, 300f)
+        w.open(Win.Finances)
+        val big = w.lay(Win.Finances, 1400f, 800f)
+        assertTrue(big.x >= OpenWindows.MARGIN && big.y >= 66f)
+    }
+
+    @Test
     fun goingSomewhereFindsAClearPartOfTheMap() {
         val w = OpenWindows(true)
         assertEquals(Spot(W / 2, H / 2), w.clearSpot(W, H))
