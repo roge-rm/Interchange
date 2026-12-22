@@ -252,7 +252,14 @@ private class KeptView {
     var rejoined = false
 }
 
-private enum class Win { Menu, Load, Settings, Packs, Overlays, Map, Finances, Vehicles, Services, Upgrades, Industries, Contracts, Values, Companies, Insignia, Town, Subsidies, Goals, Chronicle, Multiplayer, Players, Chat, Scenarios, Campaign, Scenario, SaveScenario, Intro, Outcome }
+private enum class Win { Menu, Load, Settings, Packs, Overlays, Map, Finances, Vehicles, Services, Upgrades, Industries, Contracts, Values, Companies, Insignia, Town, Subsidies, Goals, Chronicle, Multiplayer, Players, Chat, Scenarios, Campaign, Scenario, SaveScenario, SaveName, Intro, Outcome }
+
+/** A game being autosaved before it's left: [go] once it's written, [stay] if it can't be and the player stays. */
+private class Leaving(val go: () -> Unit, val stay: () -> Unit, val resume: () -> Unit) {
+    var failed by mutableStateOf(false)
+    /** Whether it's been long enough to say it's saving. */
+    var slow by mutableStateOf(false)
+}
 
 /** Picking a place by tapping the map: what to tell the player, what a tapped tile does (false if nothing there will do), and giving up. */
 class MapPick(val prompt: String, val onTile: (Int) -> Boolean, val onCancel: () -> Unit)
@@ -286,6 +293,10 @@ private fun Root(settings: Settings) {
     // Saved from the menu since it was opened.
     var saved by remember { mutableStateOf(false) }
     var runner by remember { mutableStateOf<GameThread?>(null) }
+    // Which game it is, for its saves.
+    var gameId by remember { mutableStateOf("") }
+    var leaving by remember { mutableStateOf<Leaving?>(null) }
+    var saveFailed by remember { mutableStateOf(false) }
     // A game loaded or quit takes its service window with it.
     LaunchedEffect(runner) {
         if (!kept.rejoined) openService.value = null
@@ -348,24 +359,9 @@ private fun Root(settings: Settings) {
             AudioEngine.pause(true)
             runner?.takeIf { it.remote == null }?.let { r ->
                 if (editing) r.onGameThread { g -> SavedScenarios.autosaveEditor(g.world) }
-                else if (testing == null) SavedGames.save(r, SavedGames.AUTOSAVE)
-            }
-        }
-        Lifecycle.onQuit = { done ->
-            val r = runner
-            val wasEditing = editing
-            if (r == null || r.remote != null || !wasEditing && testing != null) {
-                done()
-            } else {
-                r.onGameThread { g ->
-                    try {
-                        if (wasEditing) SavedScenarios.autosaveEditor(g.world)
-                        else SavedGames.writeAutosave(Save.write(g.world), g.world, r.company)
-                    } catch (e: Exception) {
-                        logLine("autosave: ${e.message}")
-                    } finally {
-                        done()
-                    }
+                else if (testing == null) {
+                    val id = gameId
+                    r.onGameThread { g -> SavedGames.attempt { SavedGames.autosave(Save.write(g.world), g.world, r.company, id) } }
                 }
             }
         }
@@ -375,7 +371,6 @@ private fun Root(settings: Settings) {
         }
         onDispose {
             Lifecycle.onHide = null
-            Lifecycle.onQuit = null
             Lifecycle.onShow = null
         }
     }
@@ -442,6 +437,58 @@ private fun Root(settings: Settings) {
         runner = null
     }
 
+    /** Where a player who doesn't leave after all goes back to. */
+    fun stayHere() {
+        window = null
+        if (runner != null) screen = Screen.Playing
+    }
+
+    /**
+     * Does [go], which drops the game running, once that game is autosaved; [stay] instead if it can't be written and
+     * the player stays. A game joined or a scenario being tried isn't saved, and a world being edited only when
+     * [quitting], to the editor's own autosave. The write is on the game thread, and the screen doesn't wait on it.
+     */
+    fun leave(stay: () -> Unit = ::stayHere, quitting: Boolean = false, go: () -> Unit) {
+        if (leaving != null) return stay()
+        val r = runner
+        val id = gameId
+        val edited = editing
+        if (r == null || r.remote != null || r.game == null || (if (edited) !quitting else testing != null)) return go()
+        val days = r.autosaveDays
+        val paused = r.paused
+        val now = Leaving(go, stay) { r.autosaveDays = days; r.paused = paused }
+        leaving = now
+        // Nothing more happens in the game, and no timed autosave is cut off when its thread stops.
+        r.autosaveDays = 0
+        r.paused = true
+        r.onGameThread { g ->
+            val written = SavedGames.attempt {
+                if (edited) SavedScenarios.autosaveEditor(g.world)
+                else SavedGames.autosave(Save.write(g.world), g.world, r.company, id)
+            }
+            scope.launch {
+                if (leaving !== now) return@launch
+                if (written) {
+                    leaving = null
+                    now.go()
+                } else now.failed = true
+            }
+        }
+        scope.launch {
+            delay(300)
+            now.slow = true
+            // A crashed game thread never answers.
+            delay(30_000)
+            if (leaving === now) now.failed = true
+        }
+    }
+
+    // The desktop window closing saves the same way.
+    DisposableEffect(Unit) {
+        Lifecycle.onQuit = { done, stay -> leave(stay, quitting = true, go = done) }
+        onDispose { Lifecycle.onQuit = null }
+    }
+
     // The app closing stops the game too. The stop waits behind anything already asked of the game thread, such as
     // the save made when the app was put away.
     DisposableEffect(Unit) {
@@ -455,14 +502,19 @@ private fun Root(settings: Settings) {
         }
     }
 
-    /** Plays the world [make] makes; [editor] for one being edited, [test] the scenario being tried from the editor, [intro] to show a scenario's intro first. */
-    fun play(make: () -> World, editor: Boolean = false, test: ByteArray? = null, intro: Boolean = false) {
+    /**
+     * Plays the world [make] makes; [editor] for one being edited, [test] the scenario being tried from the editor,
+     * [intro] to show a scenario's intro first, [game] the id of a game loaded.
+     */
+    fun play(make: () -> World, editor: Boolean = false, test: ByteArray? = null, intro: Boolean = false, game: String? = null) = leave {
         stopGame()
+        val id = game ?: SavedGames.newGame()
+        gameId = id
         val r = GameThread(make)
         // Neither a world being edited nor a scenario being tried takes the game's autosave.
         r.autosaveDays = if (editor || test != null) 0 else settings.autosaveDays
         if (editor) SavedScenarios.keepEditor()
-        r.onAutosave = { bytes -> r.game?.let { SavedGames.writeAutosave(bytes, it.world, r.company) } }
+        r.onAutosave = { bytes -> r.game?.let { SavedGames.attempt { SavedGames.autosave(bytes, it.world, r.company, id) } } }
         // Time waits while the intro is read.
         r.paused = intro
         r.start()
@@ -479,7 +531,7 @@ private fun Root(settings: Settings) {
      * Follows a game joined on the network, playing the company it gave us, with no autosaves. Joined [again] after
      * the connection dropped, the camera and the open window stay as they were, if what the window shows is still there.
      */
-    fun joined(remote: Remote, world: World, again: Boolean = false) {
+    fun joined(remote: Remote, world: World, again: Boolean = false) = leave(stay = { remote.leave(); stayHere() }) {
         val keepWindow = window
         val view = kept.shown
         stopGame()
@@ -624,7 +676,7 @@ private fun Root(settings: Settings) {
                     Result.failure(e)
                 }
             }
-            world.onSuccess { w -> loadError = null; play({ w }) }.onFailure {
+            world.onSuccess { w -> loadError = null; play({ w }, game = entry.game ?: SavedGames.gameOf(w.settings)) }.onFailure {
                 loadError = if (it is MapTooBig) it.message else if (it is MissingPacks) needsPacks.replace("%s", it.packs.joinToString { p -> "${p.id} ${p.version}" })
                 else cantLoad.replace("%s", it.message ?: "")
             }
@@ -677,22 +729,14 @@ private fun Root(settings: Settings) {
      * Back to the title screen: a game is saved and stopped, so Continue loads it again. A world being edited, or a
      * scenario tried from it, is only stopped, and the editor's autosave goes.
      */
-    fun toTitle() {
-        val r = runner
+    fun toTitle() = leave {
         if (editing || testing != null) SavedScenarios.clearEditor()
-        if (r != null && r.remote == null && !editing && testing == null) {
-            // Saved first, stopped after; closing to players can't wait for it.
-            closeHost()
-            SavedGames.save(r, SavedGames.AUTOSAVE) {
-                r.stop()
-                scope.launch { saves = SavedGames.list() }
-            }
-            runner = null
-        } else stopGame()
+        stopGame()
         editing = false
         testing = null
         window = null
         screen = Screen.Title
+        saves = SavedGames.list()
     }
 
     // A scenario won or lost while it's played says so, once.
@@ -765,6 +809,7 @@ private fun Root(settings: Settings) {
                 onMultiplayer = { window = Win.Multiplayer },
                 onPacks = { packMessage = null; window = Win.Packs },
                 onSettings = { window = Win.Settings },
+                onQuit = Lifecycle.window?.let { it::quit },
             )
             Screen.NewGame -> NewGameScreen(
                 packs.orEmpty(),
@@ -810,13 +855,14 @@ private fun Root(settings: Settings) {
                     }
                 },
                 onSettings = { window = Win.Settings },
-                onTitle = ::toTitle,
+                onTitle = { toTitle() },
+                onQuit = Lifecycle.window?.let { it::quit },
                 onClose = { window = null },
             ) else MenuWindow(
                 saved,
                 canSave = runner?.remote == null && testing == null,
                 onEditor = testing?.let { bytes -> { openScenario({ bytes }, edit = true) } },
-                onSave = { runner?.let { r -> SavedGames.save(r) { scope.launch { saves = SavedGames.list(); saved = true } } } },
+                onSave = { saves = SavedGames.list(); saveFailed = false; window = Win.SaveName },
                 onLoad = { saves = SavedGames.list(); window = Win.Load },
                 onNew = { window = null; editorNew = false; screen = Screen.NewGame },
                 onPlayers = if (LanDiscovery.available || runner?.remote != null) ({ hostProblem = null; window = Win.Players }) else null,
@@ -830,11 +876,29 @@ private fun Root(settings: Settings) {
                 onGoals = { window = Win.Goals },
                 onContracts = if (runner?.game?.world?.contractsOn == true) ({ window = Win.Contracts }) else null,
                 onChronicle = { window = Win.Chronicle },
-                onTitle = ::toTitle,
+                onTitle = { toTitle() },
+                onQuit = Lifecycle.window?.let { it::quit },
                 onClose = { window = null },
             )
+            Win.SaveName -> runner?.let { r ->
+                r.game?.world?.let { w ->
+                    val suggested = remember(r) { SavedGames.suggestedTitle(w, r.company) }
+                    SaveNameWindow(suggested, saves, saveFailed, onSave = { title, over ->
+                        SavedGames.save(r, title, gameId, over) { written ->
+                            scope.launch {
+                                if (written) {
+                                    saves = SavedGames.list()
+                                    saved = true
+                                    window = Win.Menu
+                                } else saveFailed = true
+                            }
+                        }
+                    }) { window = Win.Menu }
+                }
+            }
             Win.Load -> LoadWindow(
                 saves, loadError, onLoad = { load(it) },
+                onRename = { entry, title -> SavedGames.rename(entry.name, title); saves = SavedGames.list() },
                 onDelete = { SavedGames.delete(it.name); saves = SavedGames.list() },
                 onClose = { loadError = null; window = null },
             )
@@ -921,7 +985,7 @@ private fun Root(settings: Settings) {
                     else LaunchedEffect(Unit) { r.paused = false; window = null }
                 }
             }
-            Win.Outcome -> runner?.game?.world?.let { w -> OutcomeWindow(w, { window = null }, ::toTitle) }
+            Win.Outcome -> runner?.game?.world?.let { w -> OutcomeWindow(w, { window = null }, { toTitle() }) }
             Win.Town -> runner?.game?.world?.let { w -> w.towns.getOrNull(town)?.let { t ->
                 val net = remember(runner) { mutableStateOf(runner?.networkView) }
                 LaunchedEffect(runner) { while (true) { net.value = runner?.networkView; delay(500) } }
@@ -962,6 +1026,12 @@ private fun Root(settings: Settings) {
             stopGame()
             window = null
             screen = Screen.Title
+        }
+        leaving?.let { l ->
+            if (l.failed) SaveFailedWindow(
+                onStay = { leaving = null; l.resume(); l.stay() },
+                onLeave = { leaving = null; l.go() },
+            ) else SavingCover(l.slow)
         }
         if (backShown) Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp), contentAlignment = Alignment.TopCenter) {
             ChromeBox { Text(stringResource(Res.string.back_in_game), color = LocalColors.current.text, style = KitType.Body, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) }

@@ -79,6 +79,8 @@ import com.rm.interchange.map.mapPicture
 import com.rm.interchange.map.mapPictureFlat
 import com.rm.interchange.platform.MapLimits
 import com.rm.interchange.platform.deviceMemory
+import com.rm.interchange.platform.Lifecycle
+import androidx.compose.ui.input.pointer.pointerInput
 import com.rm.interchange.res.*
 import com.rm.interchange.sim.BadPack
 import com.rm.interchange.sim.NewGame
@@ -125,7 +127,7 @@ private fun rememberBackdrop(): ImageBitmap? = produceState<ImageBitmap?>(null) 
 
 /** The first screen: carry on, start a new game, load one, play a scenario, join one on the network, add packs or change settings. */
 @Composable
-fun TitleScreen(continueLine: String?, onContinue: () -> Unit, onNew: () -> Unit, onLoad: () -> Unit, onScenarios: () -> Unit, onMultiplayer: () -> Unit, onPacks: () -> Unit, onSettings: () -> Unit) {
+fun TitleScreen(continueLine: String?, onContinue: () -> Unit, onNew: () -> Unit, onLoad: () -> Unit, onScenarios: () -> Unit, onMultiplayer: () -> Unit, onPacks: () -> Unit, onSettings: () -> Unit, onQuit: (() -> Unit)?) {
     val c = LocalColors.current
     Page(rememberBackdrop()) {
         Row(Modifier.padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -147,6 +149,7 @@ fun TitleScreen(continueLine: String?, onContinue: () -> Unit, onNew: () -> Unit
         BigButton(stringResource(Res.string.multiplayer), glyph = Glyph.People, onClick = onMultiplayer)
         BigButton(stringResource(Res.string.packs), glyph = Glyph.Package, onClick = onPacks)
         BigButton(stringResource(Res.string.settings), glyph = Glyph.Gear, onClick = onSettings)
+        onQuit?.let { BigButton(stringResource(Res.string.quit), glyph = Glyph.Exit, onClick = it) }
     }
 }
 
@@ -507,19 +510,111 @@ private fun NewGameLayout(
 
 /** The saved games, newest first: tap one to load it. Deleting asks once more. */
 @Composable
-fun LoadWindow(saves: List<SavedGames.Entry>, error: String?, onLoad: (SavedGames.Entry) -> Unit, onDelete: (SavedGames.Entry) -> Unit, onClose: () -> Unit) {
+fun LoadWindow(saves: List<SavedGames.Entry>, error: String?, onLoad: (SavedGames.Entry) -> Unit, onDelete: (SavedGames.Entry) -> Unit, onRename: (SavedGames.Entry, String) -> Unit, onClose: () -> Unit) {
     val c = LocalColors.current
     var deleting by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<SavedGames.Entry?>(null) }
     Window(stringResource(Res.string.load), onClose, Glyph.Folder) {
         if (error != null) Text(error, color = c.bad, style = KitType.Body)
         if (saves.isEmpty()) Text(stringResource(Res.string.no_saves), color = c.textDim, style = KitType.Body)
         for (s in saves) {
-            val auto = s.name == SavedGames.AUTOSAVE
             val day = date(s.day, s.startYear)
-            ListRow(if (auto) Glyph.Renew else Glyph.Save, if (auto) stringResource(Res.string.autosave_of, day) else day, saveLine(s), { onLoad(s) }) {
+            val name = if (s.auto) stringResource(Res.string.autosave_of, day) else s.title ?: day
+            // A save with a title of its own gives its date on the line under it.
+            val line = listOfNotNull(day.takeIf { !s.auto && s.title != null }, s.company, saveLine(s)).joinToString(" · ")
+            ListRow(if (s.auto) Glyph.Renew else Glyph.Save, name, line, { onLoad(s) }) {
                 if (deleting == s.name) ActionButton(stringResource(Res.string.delete), strong = true) { deleting = null; onDelete(s) }
-                else SquareButton(Glyph.Remove, stringResource(Res.string.delete), 34.dp) { deleting = s.name }
+                else {
+                    if (!s.auto) SquareButton(Glyph.Rename, stringResource(Res.string.rename), 34.dp) { renaming = s }
+                    SquareButton(Glyph.Remove, stringResource(Res.string.delete), 34.dp) { deleting = s.name }
+                }
             }
+        }
+    }
+    renaming?.let { s ->
+        NameWindow(
+            stringResource(Res.string.rename), s.title ?: date(s.day, s.startYear), stringResource(Res.string.rename),
+            warning = { if (SavedGames.titled(saves, it, except = s.name) != null) stringResource(Res.string.save_name_taken) else null },
+            allowed = { SavedGames.titled(saves, it, except = s.name) == null },
+            onDone = { onRename(s, it); renaming = null },
+        ) { renaming = null }
+    }
+}
+
+/**
+ * Asks what to call the game being saved, starting from [suggested]. Over a save of the same title it asks once more,
+ * and [onSave] then gets that save's name to write over.
+ */
+@Composable
+fun SaveNameWindow(suggested: String, saves: List<SavedGames.Entry>, failed: Boolean, onSave: (String, String?) -> Unit, onClose: () -> Unit) {
+    // The title already asked about.
+    var asked by remember { mutableStateOf<String?>(null) }
+    var sent by remember { mutableStateOf(false) }
+    if (failed) sent = false
+    NameWindow(
+        stringResource(Res.string.save), suggested,
+        stringResource(if (asked != null) Res.string.replace else Res.string.save),
+        warning = { typed ->
+            if (asked != null && asked != typed) asked = null
+            if (failed) stringResource(Res.string.save_failed) else if (asked != null) stringResource(Res.string.save_name_taken) else null
+        },
+        allowed = { !sent },
+        onDone = { typed ->
+            val over = SavedGames.titled(saves, typed)
+            if (over != null && asked != typed) asked = typed
+            else { sent = true; onSave(typed, over?.name) }
+        },
+        onClose = onClose,
+    )
+}
+
+/** A window with one name to type. [warning] is what's wrong with what's typed, if anything, and [allowed] whether it can be used. */
+@Composable
+private fun NameWindow(
+    title: String, start: String, action: String, warning: @Composable (String) -> String?, allowed: (String) -> Boolean,
+    onDone: (String) -> Unit, onClose: () -> Unit,
+) {
+    val c = LocalColors.current
+    var typed by remember { mutableStateOf(start) }
+    fun done() {
+        val name = SavedGames.clean(typed)
+        if (name.isNotEmpty() && allowed(name)) onDone(name)
+    }
+    val clean = SavedGames.clean(typed)
+    Window(title, onClose, Glyph.Save) {
+        Field(typed, stringResource(Res.string.save_name), { typed = it.take(SavedGames.TITLE_MOST) }, onDone = ::done)
+        warning(clean)?.let { Text(it, color = c.bad, style = KitType.Body) }
+        WindowActions {
+            WindowAction(stringResource(Res.string.cancel), onClick = onClose)
+            WindowAction(action, enabled = clean.isNotEmpty() && allowed(clean), strong = true, onClick = ::done)
+        }
+    }
+}
+
+/** The game couldn't be saved on the way out. */
+@Composable
+internal fun SaveFailedWindow(onStay: () -> Unit, onLeave: () -> Unit) {
+    val c = LocalColors.current
+    Window(stringResource(Res.string.save_failed), onStay, Glyph.Alert) {
+        Text(stringResource(Res.string.save_failed_leaving), color = c.text, style = KitType.Body)
+        WindowActions {
+            WindowAction(stringResource(Res.string.leave_without_saving), onClick = onLeave)
+            WindowAction(stringResource(Res.string.stay), strong = true, onClick = onStay)
+        }
+    }
+}
+
+/** Takes the taps while the game is saved on the way out, and says so if it's [slow]. */
+@Composable
+internal fun SavingCover(slow: Boolean) {
+    Box(
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (slow) ChromeBox {
+            Text(stringResource(Res.string.saving), color = LocalColors.current.text, style = KitType.Body, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         }
     }
 }
@@ -576,6 +671,9 @@ private fun SettingsPage(section: SettingsSection, settings: Settings) {
             Head(stringResource(Res.string.autosave_every))
             val levels = stringArrayResource(Res.array.autosave_levels)
             FillChips(Settings.AUTOSAVE_DAYS.indices.toList(), settings.autosave, { levels.getOrElse(it) { "$it" } }) { settings.autosave = it; settings.save() }
+            Lifecycle.window?.let { w ->
+                TogglePill(stringResource(Res.string.full_screen), w.fullScreen, Modifier.fillMaxWidth()) { w.fullScreen = it }
+            }
         }
         SettingsSection.Map -> {
             Head(stringResource(Res.string.overlays))
@@ -641,7 +739,7 @@ internal class MenuEntry(val text: String, val glyph: Glyph, val primary: Boolea
  * isn't saved here. A scenario tried from the editor has only the way back to it, and the title screen asks once more.
  */
 @Composable
-fun MenuWindow(saved: Boolean, canSave: Boolean, onEditor: (() -> Unit)?, onSave: () -> Unit, onLoad: () -> Unit, onNew: () -> Unit, onPlayers: (() -> Unit)?, onSettings: () -> Unit, onMap: () -> Unit, onFinances: () -> Unit, onVehicles: () -> Unit, onIndustries: () -> Unit, onCompanies: () -> Unit, onSubsidies: () -> Unit, onGoals: () -> Unit, onContracts: (() -> Unit)?, onChronicle: () -> Unit, onTitle: () -> Unit, onClose: () -> Unit) {
+fun MenuWindow(saved: Boolean, canSave: Boolean, onEditor: (() -> Unit)?, onSave: () -> Unit, onLoad: () -> Unit, onNew: () -> Unit, onPlayers: (() -> Unit)?, onSettings: () -> Unit, onMap: () -> Unit, onFinances: () -> Unit, onVehicles: () -> Unit, onIndustries: () -> Unit, onCompanies: () -> Unit, onSubsidies: () -> Unit, onGoals: () -> Unit, onContracts: (() -> Unit)?, onChronicle: () -> Unit, onTitle: () -> Unit, onQuit: (() -> Unit)?, onClose: () -> Unit) {
     val trying = onEditor != null
     var leaving by remember { mutableStateOf(false) }
     val game = listOfNotNull(
@@ -654,6 +752,7 @@ fun MenuWindow(saved: Boolean, canSave: Boolean, onEditor: (() -> Unit)?, onSave
         MenuEntry(stringResource(if (leaving) Res.string.leave_unsaved else Res.string.title_screen), Glyph.Exit, leaving) {
             if (!trying || leaving) onTitle() else leaving = true
         },
+        onQuit?.let { MenuEntry(stringResource(Res.string.quit), Glyph.Exit, onClick = it) },
     )
     val world = listOfNotNull(
         MenuEntry(stringResource(Res.string.overview_map), Glyph.Map, onClick = onMap),

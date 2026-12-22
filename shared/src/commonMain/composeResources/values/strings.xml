@@ -137,6 +137,15 @@
     <string name="new_game">New game</string>
     <string name="load">Load</string>
     <string name="save">Save</string>
+    <string name="save_name">Name</string>
+    <string name="save_name_taken">There is already a save with this name</string>
+    <string name="save_failed">The game was not saved</string>
+    <string name="save_failed_leaving">It couldn't be written. Leaving now loses what you have done since the last save.</string>
+    <string name="leave_without_saving">Leave without saving</string>
+    <string name="stay">Stay</string>
+    <string name="saving">Saving…</string>
+    <string name="quit">Quit</string>
+    <string name="full_screen">Full screen</string>
     <string name="saved">Saved</string>
     <string name="settings">Settings</string>
     <string name="settings_general">General</string>

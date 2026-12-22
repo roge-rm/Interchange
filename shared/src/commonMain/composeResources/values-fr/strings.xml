@@ -123,6 +123,15 @@
     <string name="new_game">Nouvelle partie</string>
     <string name="load">Charger</string>
     <string name="save">Enregistrer</string>
+    <string name="save_name">Nom</string>
+    <string name="save_name_taken">Une sauvegarde porte déjà ce nom</string>
+    <string name="save_failed">La partie n'a pas été enregistrée</string>
+    <string name="save_failed_leaving">L'écriture a échoué. Si vous quittez maintenant, vous perdez ce que vous avez fait depuis la dernière sauvegarde.</string>
+    <string name="leave_without_saving">Quitter sans enregistrer</string>
+    <string name="stay">Rester</string>
+    <string name="saving">Enregistrement…</string>
+    <string name="quit">Quitter</string>
+    <string name="full_screen">Plein écran</string>
     <string name="saved">Enregistré</string>
     <string name="settings">Paramètres</string>
     <string name="settings_general">Général</string>

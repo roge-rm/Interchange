@@ -201,9 +201,9 @@ private fun Paragraphs(text: String) {
 
 /** The menu in the scenario editor: the scenario, its goals, saving it, trying it, settings and the title screen, which asks once more. */
 @Composable
-fun EditorMenuWindow(saved: Boolean, onMap: () -> Unit, onScenario: () -> Unit, onGoals: () -> Unit, onSave: () -> Unit, onTest: () -> Unit, onSettings: () -> Unit, onTitle: () -> Unit, onClose: () -> Unit) {
+fun EditorMenuWindow(saved: Boolean, onMap: () -> Unit, onScenario: () -> Unit, onGoals: () -> Unit, onSave: () -> Unit, onTest: () -> Unit, onSettings: () -> Unit, onTitle: () -> Unit, onQuit: (() -> Unit)?, onClose: () -> Unit) {
     var leaving by remember { mutableStateOf(false) }
-    val entries = listOf(
+    val entries = listOfNotNull(
         MenuEntry(stringResource(Res.string.overview_map), Glyph.Map, onClick = onMap),
         MenuEntry(stringResource(Res.string.scenario), Glyph.Newspaper, onClick = onScenario),
         MenuEntry(stringResource(Res.string.goals), Glyph.Flag, onClick = onGoals),
@@ -213,6 +213,8 @@ fun EditorMenuWindow(saved: Boolean, onMap: () -> Unit, onScenario: () -> Unit, 
         MenuEntry(stringResource(if (leaving && !saved) Res.string.leave_unsaved else Res.string.title_screen), Glyph.Exit, leaving && !saved) {
             if (saved || leaving) onTitle() else leaving = true
         },
+        // The world is kept by the editor's autosave on the way out.
+        onQuit?.let { MenuEntry(stringResource(Res.string.quit), Glyph.Exit, onClick = it) },
     )
     Window(stringResource(Res.string.editor), onClose, Glyph.Menu) {
         Grid(entries) { e -> BigButton(e.text, e.primary, glyph = e.glyph, modifier = Modifier.fillMaxHeight(), onClick = e.onClick) }
