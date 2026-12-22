@@ -1,6 +1,12 @@
 package com.rm.interchange.ui
 
 import androidx.compose.foundation.focusable
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -22,17 +28,20 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import com.rm.interchange.platform.Lifecycle
 import com.rm.interchange.res.*
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Where key presses go, on the UI thread. Esc closes the top window; with a window open only pause and speed work,
- * and the rest go to the game screen's [game], which says whether it used them.
+ * Where key presses go, on the UI thread. Esc closes the top window; with a window open only the actions that are
+ * [KeyAction.overWindows] work (see [press]), and the rest go to the game screen's [game], which says whether it used
+ * them.
  */
 object KeyInput {
     /** Each open window's close, the top one last. */
@@ -41,8 +50,11 @@ object KeyInput {
     var game: ((KeyAction) -> Boolean)? = null
     /** The [KeyAction.held] actions whose keys are down now. */
     val held = HashSet<KeyAction>()
-    /** The keys down now, to tell a key held from one pressed again, and those whose press was used. */
-    private val down = HashSet<String>()
+    /**
+     * The keys down now with what each did when pressed, to tell a key held from one pressed again, and those whose
+     * press was used. By the key alone, as Ctrl can be let go of first.
+     */
+    private val down = HashMap<String, KeyAction>()
     private val taken = HashSet<String>()
     /** Text fields with focus. Keys do nothing while there's one. */
     internal var typing = 0
@@ -57,63 +69,91 @@ object KeyInput {
     internal var intro = false
     /** Whether the gamepad's A went to the map when pressed. */
     private var tapOnMap = false
+    private var tapDown = false
 
     /** Whether a gamepad's d-pad and A work the map cursor, rather than moving focus and pressing. */
     val cursorMode get() = rootFocused && windows.isEmpty() && game != null && typing == 0
 
+    /** Set while Settings waits for a key to bind, with what to do with it. */
+    var capture: ((String) -> Unit)? = null
+
+    /** The key waited for by [capture], before focus or a button can act on it. Esc gives up. */
+    fun preview(event: KeyEvent): Boolean {
+        val take = capture ?: return false
+        val key = KEY_NAMES[event.key] ?: return false
+        if (KeyMap.isPad(key) || key in ARROWS && event.fromGamepad()) return false
+        if (event.type != KeyEventType.KeyDown) return false
+        // Its key up is taken too.
+        taken.add(key)
+        if (key == "esc") {
+            capture = null
+            return true
+        }
+        val name = nameOf(event, key) ?: return true
+        if (!reservedKey(name)) {
+            capture = null
+            take(name)
+        }
+        return true
+    }
+
+    /** [key] with Ctrl (Cmd on a Mac) in front if it's held; null with Alt or the other of the two. */
+    private fun nameOf(event: KeyEvent, key: String): String? {
+        val command = if (commandIsMeta) event.isMetaPressed else event.isCtrlPressed
+        val other = if (commandIsMeta) event.isCtrlPressed else event.isMetaPressed
+        if (other || event.isAltPressed) return null
+        return if (command) KeyMap.CTRL + key else key
+    }
+
     fun handle(event: KeyEvent): Boolean {
-        var name = KEY_NAMES[event.key] ?: return false
-        if (name in ARROWS && event.fromGamepad()) name = KeyMap.PAD + name
+        var key = KEY_NAMES[event.key] ?: return false
+        if (key in ARROWS && event.fromGamepad()) key = KeyMap.PAD + key
+        if (key == "pad_a") return tap(event)
+        if (event.type == KeyEventType.KeyUp) {
+            val action = down.remove(key)
+            // Another key may still be down for the same thing.
+            if (action != null && action !in down.values) held.remove(action)
+            // A key let go of is taken if its press was, so the system doesn't act on it as well, as Esc for back.
+            return taken.remove(key)
+        }
+        if (event.type != KeyEventType.KeyDown) return false
+        val name = nameOf(event, key) ?: return false
         val action = KeyMap.action(name) ?: return false
         val pad = KeyMap.isPad(name)
         if (pad) Gamepad.used()
         // The d-pad moves focus, as Compose does with it, unless the map cursor's out.
         val step = action == KeyAction.CursorUp || action == KeyAction.CursorDown || action == KeyAction.CursorLeft || action == KeyAction.CursorRight
-        if (step && !cursorMode) {
-            // Its key up still counts, as the cursor may have gone while it was down.
-            if (event.type == KeyEventType.KeyUp) {
-                down.remove(name)
-                taken.remove(name)
-            }
-            return false
-        }
+        if (step && !cursorMode) return false
         // The arrows move focus while it's off the map, as in the tool bar.
-        if (action.held && !rootFocused && event.type == KeyEventType.KeyDown) return false
-        if (action == KeyAction.Tap) return tap(event)
-        if (event.type == KeyEventType.KeyUp) {
-            down.remove(name)
-            held.remove(action)
-            // A key let go of is taken if its press was, so the system doesn't act on it as well, as Esc for back.
-            return taken.remove(name)
-        }
-        if (event.type != KeyEventType.KeyDown) return false
-        val again = !down.add(name)
+        if (action.held && !rootFocused && key in ARROWS) return false
+        val again = down.put(key, action) != null
         // A key held down repeats only for zooming and stepping the cursor.
-        if (again && action != KeyAction.ZoomIn && action != KeyAction.ZoomOut && !step) return name in taken
+        if (again && action != KeyAction.ZoomIn && action != KeyAction.ZoomOut && !step) return key in taken
         if (!again && (name == "pad_l2" || name == "pad_r2") && !Gamepad.triggerTurn(name == "pad_r2")) {
-            taken.add(name)
+            taken.add(key)
             return true
         }
         val used = if (pad && action == KeyAction.Close && windows.isEmpty() && !rootFocused) {
             // B out of the tool bar gives the map back.
             focusRoot?.invoke()
             true
-        } else !(event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) && press(action)
-        if (used) taken.add(name) else taken.remove(name)
+        } else press(action)
+        if (used) taken.add(key) else taken.remove(key)
         return used
     }
 
     /** A gamepad's A: a tap at the cursor while it's out, otherwise a press of what has focus. */
     private fun tap(event: KeyEvent): Boolean {
-        val name = "pad_a"
         if (event.type == KeyEventType.KeyDown) {
-            if (!down.add(name)) return true
+            if (tapDown) return true
+            tapDown = true
             tapOnMap = cursorMode
             if (tapOnMap) Gamepad.map?.press() else Gamepad.pressFocused?.invoke(true)
             return true
         }
         if (event.type != KeyEventType.KeyUp) return false
-        if (!down.remove(name)) return true
+        if (!tapDown) return true
+        tapDown = false
         // A window opened while A was down covers the map, so the press is dropped.
         if (tapOnMap) { if (cursorMode) Gamepad.map?.release() else Gamepad.map?.cancel() }
         else Gamepad.pressFocused?.invoke(false)
@@ -130,6 +170,11 @@ object KeyInput {
             windows.last().value()
             return true
         }
+        if (action == KeyAction.FullScreen) {
+            val window = Lifecycle.window ?: return false
+            window.fullScreen = !window.fullScreen
+            return true
+        }
         if (windows.isNotEmpty() && (!action.overWindows || action == KeyAction.Pause && intro)) return false
         val g = game ?: return false
         if (action.held) {
@@ -144,6 +189,7 @@ object KeyInput {
         held.clear()
         down.clear()
         taken.clear()
+        tapDown = false
         if (tapOnMap) Gamepad.map?.cancel()
         tapOnMap = false
     }
@@ -181,6 +227,7 @@ fun Modifier.gameKeys(): Modifier {
     GamepadSticks()
     return this
         .hidesCursor()
+        .onPreviewKeyEvent { KeyInput.preview(it) }
         .onKeyEvent { KeyInput.handle(it) }
         .focusRequester(focus)
         .onFocusChanged {
@@ -244,6 +291,24 @@ private val KEY_NAMES: Map<Key, String> by lazy {
         put(Key.Equals, "equals")
         put(Key.Minus, "minus")
         put(Key.NumPadSubtract, "minus")
+        val functions = listOf(Key.F1, Key.F2, Key.F3, Key.F4, Key.F5, Key.F6, Key.F7, Key.F8, Key.F9, Key.F10, Key.F11, Key.F12)
+        functions.forEachIndexed { i, k -> put(k, "f${i + 1}") }
+        put(Key.Tab, "tab")
+        put(Key.Enter, "enter")
+        put(Key.Comma, "comma")
+        put(Key.Period, "period")
+        put(Key.Slash, "slash")
+        put(Key.Semicolon, "semicolon")
+        put(Key.Apostrophe, "quote")
+        put(Key.LeftBracket, "leftbracket")
+        put(Key.RightBracket, "rightbracket")
+        put(Key.Backslash, "backslash")
+        put(Key.Grave, "grave")
+        put(Key.MoveHome, "home")
+        put(Key.MoveEnd, "end")
+        put(Key.PageUp, "pageup")
+        put(Key.PageDown, "pagedown")
+        put(Key.Insert, "insert")
         put(Key.DirectionUp, "up")
         put(Key.DirectionDown, "down")
         put(Key.DirectionLeft, "left")
@@ -262,7 +327,9 @@ private val KEY_NAMES: Map<Key, String> by lazy {
 
 /** A key's name as printed on it. */
 @Composable
-fun keyLabel(name: String): String = when (name) {
+fun keyLabel(name: String): String = if (name.startsWith(KeyMap.CTRL)) {
+    (if (commandIsMeta) "Cmd+" else "Ctrl+") + keyLabel(name.removePrefix(KeyMap.CTRL))
+} else when (name) {
     "space" -> stringResource(Res.string.key_space)
     "esc" -> stringResource(Res.string.key_esc)
     "delete" -> stringResource(Res.string.key_delete)
@@ -274,11 +341,28 @@ fun keyLabel(name: String): String = when (name) {
     "down" -> "↓"
     "left" -> "←"
     "right" -> "→"
+    "comma" -> ","
+    "period" -> "."
+    "slash" -> "/"
+    "semicolon" -> ";"
+    "quote" -> "'"
+    "leftbracket" -> "["
+    "rightbracket" -> "]"
+    "backslash" -> "\\"
+    "grave" -> "`"
+    "tab", "enter", "home", "end", "insert" -> name.replaceFirstChar { it.uppercase() }
+    "pageup" -> "Page up"
+    "pagedown" -> "Page down"
     "pad_start" -> stringResource(Res.string.pad_start)
     "pad_select" -> stringResource(Res.string.pad_select)
     "pad_up", "pad_down", "pad_left", "pad_right" -> stringResource(Res.string.pad_dpad)
     else -> name.removePrefix(KeyMap.PAD).uppercase()
 }
+
+/** An action's title, with its speed. */
+@Composable
+private fun actionTitle(action: KeyAction): String =
+    stringResource(action.title) + if (action.speed >= 0) " ${SPEEDS[action.speed]}×" else ""
 
 /**
  * Every action and its keys, a row each, actions of the same title on one row: the keyboard's, or with [pad] the
@@ -287,6 +371,7 @@ fun keyLabel(name: String): String = when (name) {
 @Composable
 fun KeyList(pad: Boolean = false) {
     for ((title, actions) in KeyAction.entries.groupBy { it.title }) {
+        if (!pad && actions.first() == KeyAction.FullScreen && Lifecycle.window == null) continue
         val keys = actions.flatMap { KeyMap.keysOf(it) }.filter { KeyMap.isPad(it) == pad }.map { keyLabel(it) }.distinct()
         if (keys.isEmpty()) continue
         InfoRow(stringResource(title), keys.joinToString("  "))
@@ -294,5 +379,69 @@ fun KeyList(pad: Boolean = false) {
     if (pad) {
         InfoRow(stringResource(Res.string.key_cursor), stringResource(Res.string.pad_left_stick))
         InfoRow(stringResource(Res.string.key_turn), stringResource(Res.string.pad_right_stick))
+    }
+}
+
+/**
+ * The keyboard's keys, a button each: pressing one waits for the key to put in its place. A key something else has
+ * asks whether to swap them. [changed] saves the change.
+ */
+@Composable
+fun KeyEditor(changed: () -> Unit) {
+    val c = LocalColors.current
+    // The action and key being replaced, null for one with no key; and the key pressed for it, if another has it.
+    var waiting by remember { mutableStateOf<Pair<KeyAction, String?>?>(null) }
+    var clash by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) { onDispose { KeyInput.capture = null } }
+    fun bind(at: Pair<KeyAction, String?>, name: String) {
+        KeyMap.bindings = KeyMap.bindings.bind(at.first, at.second, name)
+        waiting = null
+        clash = null
+        changed()
+    }
+    fun ask(at: Pair<KeyAction, String?>) {
+        waiting = at
+        clash = null
+        KeyInput.capture = { name ->
+            val owner = KeyMap.action(name)
+            when {
+                owner == null || owner == at.first -> bind(at, name)
+                else -> clash = name
+            }
+        }
+    }
+    fun cancel() {
+        KeyInput.capture = null
+        waiting = null
+        clash = null
+    }
+    for (action in KeyAction.entries) {
+        if (action != KeyAction.Close && !action.rebindable) continue
+        if (action == KeyAction.FullScreen && Lifecycle.window == null) continue
+        val keys = KeyMap.keysOf(action).filter { !KeyMap.isPad(it) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(actionTitle(action), color = c.text, style = KitType.ListLine, modifier = Modifier.weight(1f))
+            if (action == KeyAction.Close) Text(keys.map { keyLabel(it) }.joinToString("  "), color = c.textDim, style = KitType.ListLine)
+            else for (key in keys.ifEmpty { listOf(null) }) {
+                val on = waiting?.first == action && waiting?.second == key && KeyInput.capture != null
+                ActionButton(if (on) stringResource(Res.string.key_press) else key?.let { keyLabel(it) } ?: "—", strong = on) {
+                    ask(action to key)
+                }
+            }
+        }
+        val name = clash
+        val at = waiting
+        if (name != null && at?.first == action) KeyMap.action(name)?.let { owner ->
+            Text(stringResource(Res.string.key_used, keyLabel(name), actionTitle(owner)), color = c.warn, style = KitType.Dim)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionButton(stringResource(Res.string.key_swap), strong = true) { bind(at, name) }
+                ActionButton(stringResource(Res.string.cancel)) { cancel() }
+            }
+        }
+    }
+    ActionButton(stringResource(Res.string.keys_reset), enabled = KeyMap.bindings.changed.isNotEmpty()) {
+        cancel()
+        KeyMap.bindings = KeyBindings()
+        changed()
     }
 }

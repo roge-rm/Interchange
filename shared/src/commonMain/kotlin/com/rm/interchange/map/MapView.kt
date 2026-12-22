@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.isSpecified
 import com.rm.interchange.ui.CursorTarget
 import com.rm.interchange.ui.Gamepad
+import com.rm.interchange.ui.MOUSE_SLOP
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -71,7 +72,7 @@ interface MapInput {
  * ([overlay]). One finger uses the tool, or moves the map if the tool doesn't
  * drag. Two fingers move and pinch to zoom; the strip's buttons turn the view.
  * A mouse's left button works as a finger, its wheel zooms round the pointer,
- * a right drag turns the view and a middle drag moves the map. A gamepad's
+ * a right or middle drag moves the map and a right click cancels. A gamepad's
  * cursor is drawn over it all, and its A taps or drags at the cursor
  * ([Gamepad.map]).
  *
@@ -112,12 +113,15 @@ fun MapView(
     onHover: (Offset?) -> Unit = {},
     /** Whether rain, snow, fire and lit crossings draw by the clock; off while a window like the overview covers the map. */
     clockFrames: Boolean = true,
+    /** A right click: the right button pressed and let go without moving. */
+    onRightClick: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     // The lines drawn over the map keep their world, so let go of it when the map shows another.
     DisposableEffect(world) { onDispose { DrawLines.drop(world) } }
     val currentInput by rememberUpdatedState(input)
     val currentHover by rememberUpdatedState(onHover)
+    val currentRightClick by rememberUpdatedState(onRightClick)
     val currentLatest by rememberUpdatedState(latest)
     val currentClock by rememberUpdatedState(clockFrames)
     val gl = remember(world) { GlScene(world, scope) }
@@ -255,25 +259,23 @@ fun MapView(
                 val h = size.height.toFloat()
                 val buttons = first.buttons
                 if (down.type == PointerType.Mouse && !buttons.isPrimaryPressed && (buttons.isSecondaryPressed || buttons.isTertiaryPressed)) {
-                    // A right drag turns the view a quarter for each stretch it goes across; a middle drag moves the map.
-                    val turning = buttons.isSecondaryPressed
-                    val stretch = TURN_DRAG_DP.dp.toPx()
-                    var across = 0f
+                    // A right or middle drag moves the map; a right button let go of without moving cancels.
+                    var moving = !buttons.isSecondaryPressed
+                    var last = start
                     down.consume()
                     while (true) {
                         val event = awaitPointerEvent()
                         val p = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!moving && (p.position - start).getDistance() > MOUSE_SLOP.toPx()) moving = true
+                        if (moving) {
+                            view.pan(p.position.x - last.x, p.position.y - last.y)
+                            last = p.position
+                        }
+                        event.changes.forEach { it.consume() }
                         if (!p.pressed) {
-                            p.consume()
+                            if (!moving) currentRightClick()
                             break
                         }
-                        val d = p.positionChange()
-                        if (turning) {
-                            across += d.x
-                            while (across > stretch) { view.askTurn(1); across -= stretch }
-                            while (across < -stretch) { view.askTurn(-1); across += stretch }
-                        } else view.pan(d.x, d.y)
-                        event.changes.forEach { it.consume() }
                     }
                     return@awaitEachGesture
                 }
@@ -469,9 +471,6 @@ private const val FADE_MILLIS = 180
 
 /** How much a notch of the mouse wheel zooms by. */
 private const val WHEEL_ZOOM = 1.15f
-
-/** How far a right drag goes across for each quarter turn, in dp. */
-private const val TURN_DRAG_DP = 120
 
 /** The gamepad cursor's radius, in dp. */
 private const val CURSOR_DP = 11

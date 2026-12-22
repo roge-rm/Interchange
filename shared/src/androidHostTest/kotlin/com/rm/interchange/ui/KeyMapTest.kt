@@ -1,5 +1,6 @@
 package com.rm.interchange.ui
 
+import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -67,5 +68,84 @@ class KeyMapTest {
         assertTrue(KeyAction.Close.overWindows)
         assertTrue(!KeyAction.Rail.overWindows)
         assertTrue(!KeyAction.PanUp.overWindows)
+    }
+
+    @Test
+    fun defaultsPanAndSave() {
+        val d = KeyBindings()
+        for (k in listOf("w", "up")) assertEquals(KeyAction.PanUp, d.action(k))
+        assertEquals(KeyAction.PanLeft, d.action("a"))
+        assertEquals(KeyAction.Water, d.action("b"))
+        assertEquals(KeyAction.Air, d.action("p"))
+        assertEquals(KeyAction.Save, d.action("ctrl+s"))
+        assertEquals(KeyAction.PanDown, d.action("s"))
+        assertEquals(KeyAction.FullScreen, d.action("f11"))
+        assertNull(d.action("ctrl+w"))
+    }
+
+    @Test
+    fun aFreeKeyTakesTheOldOnesPlace() {
+        val b = KeyBindings().bind(KeyAction.Rail, "r", "k")
+        assertEquals(KeyAction.Rail, b.action("k"))
+        assertNull(b.action("r"))
+        assertEquals(listOf("k"), b.keysOf(KeyAction.Rail))
+        // The other keys of an action with more than one stay.
+        val pan = KeyBindings().bind(KeyAction.PanUp, "w", "k")
+        assertEquals(listOf("k", "up"), pan.keysOf(KeyAction.PanUp))
+    }
+
+    @Test
+    fun aKeyInUseSwaps() {
+        val b = KeyBindings().bind(KeyAction.Rail, "r", "o")
+        assertEquals(KeyAction.Rail, b.action("o"))
+        assertEquals(KeyAction.Road, b.action("r"))
+        assertEquals(KeyBindings(), b.bind(KeyAction.Rail, "o", "r"), "swapping back is the defaults")
+    }
+
+    @Test
+    fun oneKeyHasOneAction() {
+        var b = KeyBindings()
+        for ((action, key) in listOf(KeyAction.Save to "r", KeyAction.PanLeft to "ctrl+s", KeyAction.Vehicles to "w", KeyAction.Rail to "a")) {
+            b = b.bind(action, b.keysOf(action).firstOrNull(), key)
+            val names = KeyAction.entries.flatMap { b.keysOf(it) }
+            assertEquals(names.size, names.toSet().size, "after $key for $action")
+        }
+    }
+
+    @Test
+    fun gamepadButtonsStayThroughAChange() {
+        val b = KeyBindings().bind(KeyAction.ZoomIn, "plus", "k")
+        assertTrue("pad_r1" in b.keysOf(KeyAction.ZoomIn))
+    }
+
+    @Test
+    fun bindingsAreSavedAndRead() {
+        val b = KeyBindings().bind(KeyAction.Rail, "r", "o").bind(KeyAction.Save, "ctrl+s", "f5").bind(KeyAction.PanUp, "w", "equals")
+        val read = KeyBindings.parse(b.write())
+        assertEquals(b, read)
+        for (a in KeyAction.entries) assertEquals(b.keysOf(a), read.keysOf(a), "$a")
+        assertEquals("", KeyBindings().write())
+        assertEquals(KeyBindings(), KeyBindings.parse(""))
+    }
+
+    @Test
+    fun badLinesAreLeftOut() {
+        val b = KeyBindings.parse("Nothing=k;Close=k;Rail=esc,pad_a,j;Road=j;junk")
+        assertEquals(listOf("j"), b.keysOf(KeyAction.Rail))
+        assertEquals(KeyAction.Close, b.action("esc"))
+        assertTrue(b.keysOf(KeyAction.Road).isEmpty())
+    }
+
+    @Test
+    fun aNewDefaultGivesWayToTheSavedKey() {
+        val b = KeyBindings.parse("Rail=w")
+        assertEquals(KeyAction.Rail, b.action("w"))
+        assertEquals(listOf("up"), b.keysOf(KeyAction.PanUp))
+    }
+
+    @Test
+    fun desktopNeedsRoom() {
+        assertTrue(!isDesktop(999.dp, 700.dp))
+        assertTrue(!isDesktop(1200.dp, 599.dp))
     }
 }

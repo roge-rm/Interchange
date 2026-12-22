@@ -63,11 +63,16 @@ fun ChromeBox(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 
 /** A square button with a glyph, lit while [selected]. Taps just outside it still count, up to the view's minimum touch target. */
 @Composable
-fun SquareButton(glyph: Glyph, description: String, side: Dp, selected: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+fun SquareButton(
+    glyph: Glyph, description: String, side: Dp, selected: Boolean = false, enabled: Boolean = true,
+    /** The key actions that do the same, for the tooltip. */
+    keys: Array<KeyAction> = emptyArray(), onClick: () -> Unit,
+) {
     val c = LocalColors.current
     Box(
         Modifier
             .size(side)
+            .tooltip(description, *keys)
             .clip(ButtonShape)
             .background(if (selected) c.accent else c.button)
             .semantics { contentDescription = description; this.selected = selected }
@@ -118,15 +123,15 @@ fun StatusStrip(
     val side = if (twoLines) minOf(preferredSide, ((width - gap * (buttons - 1)) / buttons).coerceAtLeast(28.dp)) else preferredSide
     val textSize = if (compact) 13.sp else 15.sp
     val time = @Composable {
-        SquareButton(Glyph.Menu, stringResource(Res.string.menu), side, onClick = onMenu)
+        SquareButton(Glyph.Menu, stringResource(Res.string.menu), side, keys = arrayOf(KeyAction.Close), onClick = onMenu)
         if (timeControls) {
-            SquareButton(if (paused) Glyph.Play else Glyph.Pause, stringResource(if (paused) Res.string.play else Res.string.pause), side, selected = paused, onClick = onPause)
+            SquareButton(if (paused) Glyph.Play else Glyph.Pause, stringResource(if (paused) Res.string.play else Res.string.pause), side, selected = paused, keys = arrayOf(KeyAction.Pause), onClick = onPause)
             Box(contentAlignment = Alignment.BottomEnd) {
-                SquareButton(Glyph.Speed, stringResource(Res.string.speed), side, onClick = onSpeed)
+                SquareButton(Glyph.Speed, stringResource(Res.string.speed), side, keys = arrayOf(KeyAction.Speed1, KeyAction.Speed2, KeyAction.Speed3, KeyAction.Speed4), onClick = onSpeed)
                 Text("${SPEEDS[speed]}×", color = c.textDim, fontSize = 9.sp, modifier = Modifier.padding(end = 3.dp))
             }
         }
-        SquareButton(Glyph.Layers, stringResource(Res.string.overlays), side, selected = overlaysOn, onClick = onOverlays)
+        SquareButton(Glyph.Layers, stringResource(Res.string.overlays), side, selected = overlaysOn, keys = arrayOf(KeyAction.Overlays), onClick = onOverlays)
         onChat?.let { SquareButton(Glyph.Chat, stringResource(Res.string.chat), side, selected = chatUnread, onClick = it) }
     }
     val readings = @Composable {
@@ -142,9 +147,9 @@ fun StatusStrip(
     }
     val turns = @Composable {
         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-            SquareButton(Glyph.Map, stringResource(Res.string.overview_map), side, onClick = onMap)
-            SquareButton(Glyph.TurnLeft, stringResource(Res.string.turn_left), side, onClick = onTurnLeft)
-            SquareButton(Glyph.TurnRight, stringResource(Res.string.turn_right), side, onClick = onTurnRight)
+            SquareButton(Glyph.Map, stringResource(Res.string.overview_map), side, keys = arrayOf(KeyAction.Map), onClick = onMap)
+            SquareButton(Glyph.ViewLeft, stringResource(Res.string.turn_left), side, keys = arrayOf(KeyAction.TurnLeft), onClick = onTurnLeft)
+            SquareButton(Glyph.ViewRight, stringResource(Res.string.turn_right), side, keys = arrayOf(KeyAction.TurnRight), onClick = onTurnRight)
         }
     }
     CapFontScale { ChromeBox(modifier) {
@@ -239,15 +244,15 @@ fun ToolBar(
             // Scrolls only on a screen too short for the whole rail.
             Column(Modifier.verticalScroll(rememberScrollState()).padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val width = Modifier.width(if (compact) 56.dp else 64.dp)
-                for (g in groups) GroupButton(g.glyph, stringResource(g.title), g == selected && !remove, compact, width) { onSelect(g) }
-                GroupButton(Glyph.Remove, removeLabel, remove, compact, width, onRemove)
+                for (g in groups) GroupButton(g.glyph, stringResource(g.title), groupKey(g), g == selected && !remove, compact, width) { onSelect(g) }
+                GroupButton(Glyph.Remove, removeLabel, KeyAction.Remove, remove, compact, width, onRemove)
             }
         }
     } else {
         ChromeBox(modifier.fillMaxWidth()) {
             Row(Modifier.padding(4.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (g in groups) GroupButton(g.glyph, stringResource(g.title), g == selected && !remove, compact, Modifier.weight(1f).fillMaxHeight()) { onSelect(g) }
-                GroupButton(Glyph.Remove, removeLabel, remove, compact, Modifier.weight(1f).fillMaxHeight(), onRemove)
+                for (g in groups) GroupButton(g.glyph, stringResource(g.title), groupKey(g), g == selected && !remove, compact, Modifier.weight(1f).fillMaxHeight()) { onSelect(g) }
+                GroupButton(Glyph.Remove, removeLabel, KeyAction.Remove, remove, compact, Modifier.weight(1f).fillMaxHeight(), onRemove)
             }
         }
     }
@@ -255,10 +260,11 @@ fun ToolBar(
 }
 
 @Composable
-private fun GroupButton(glyph: Glyph, label: String, selected: Boolean, compact: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun GroupButton(glyph: Glyph, label: String, key: KeyAction, selected: Boolean, compact: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val c = LocalColors.current
     Column(
         modifier
+            .tooltip(label, key)
             .clip(ButtonShape)
             .background(if (selected) c.accent else c.button)
             .semantics(mergeDescendants = true) { this.selected = selected }
@@ -271,6 +277,9 @@ private fun GroupButton(glyph: Glyph, label: String, selected: Boolean, compact:
         WordFitText(label, TextStyle(fontSize = if (compact) 10.sp else 11.sp, lineHeight = if (compact) 11.sp else 12.sp), if (selected) c.onAccent else c.textDim, textAlign = TextAlign.Center, maxLines = 2)
     }
 }
+
+/** The key that picks a tool group. */
+private fun groupKey(group: ToolGroup) = KeyAction.entries.first { it.group == group }
 
 /**
  * The chosen group's tools as tabs, with a line under them naming the tool,
@@ -309,6 +318,7 @@ fun ToolTray(
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
+                                .tooltip(toolTitle, groupKey(t.group))
                                 .alpha(if (t.ready(editor)) 1f else 0.4f)
                                 .clip(ButtonShape)
                                 .background(if (on) c.accent else c.button)
@@ -355,6 +365,7 @@ fun RowScope.OptionButton(glyph: Glyph, label: String, on: Boolean, onClick: () 
         Modifier
             .weight(1f)
             .heightIn(min = TOUCH_TARGET)
+            .tooltip(label)
             .clip(ButtonShape)
             .background(if (on) c.accent else c.button)
             .semantics { contentDescription = label; selected = on }
@@ -431,11 +442,11 @@ fun ActionButton(label: String, enabled: Boolean = true, strong: Boolean = false
 @Composable
 fun Card(title: String, onClose: () -> Unit, modifier: Modifier = Modifier, scrolls: Boolean = true, content: @Composable () -> Unit) {
     val c = LocalColors.current
-    ChromeBox(modifier) {
+    ChromeBox(modifier.rightClick(onClose)) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, color = c.text, style = KitType.CardTitle, modifier = Modifier.weight(1f), maxLines = 1)
-                SquareButton(Glyph.Remove, stringResource(Res.string.close), 28.dp, onClick = onClose)
+                SquareButton(Glyph.Remove, stringResource(Res.string.close), 28.dp, keys = arrayOf(KeyAction.Close), onClick = onClose)
             }
             Column(
                 if (scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier,

@@ -178,7 +178,7 @@ fun Window(
     // With a gamepad, focus goes into the window as it opens, for the d-pad.
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (Gamepad.shown.value) runCatching { focus.requestFocus() } }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().rightClick(onBack ?: onClose), contentAlignment = Alignment.Center) {
         Box(
             Modifier
                 .matchParentSize()
@@ -204,7 +204,7 @@ fun Window(
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (onBack != null) {
-                        SquareButton(Glyph.Back, stringResource(Res.string.back), 34.dp, onClick = onBack)
+                        SquareButton(Glyph.Back, stringResource(Res.string.back), 34.dp, keys = arrayOf(KeyAction.Close), onClick = onBack)
                     } else glyph?.let {
                         Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(c.accent), contentAlignment = Alignment.Center) {
                             GlyphIcon(it, c.onAccent, Modifier.size(20.dp))
@@ -214,7 +214,7 @@ fun Window(
                         title, color = c.text, style = KitType.WindowTitle,
                         modifier = Modifier.weight(1f).semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    SquareButton(Glyph.Remove, stringResource(Res.string.close), 34.dp, onClick = onClose)
+                    SquareButton(Glyph.Remove, stringResource(Res.string.close), 34.dp, keys = if (onBack == null) arrayOf(KeyAction.Close) else emptyArray(), onClick = onClose)
                 }
                 if (header != null) Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { header() }
                 Column(
@@ -593,11 +593,11 @@ fun SlimCard(title: String, onClose: () -> Unit, modifier: Modifier = Modifier, 
         withFrameNanos { }
         scroll.animateScrollTo(scroll.maxValue)
     }
-    ChromeBox(modifier) {
+    ChromeBox(modifier.rightClick(onClose)) {
         Column(Modifier.padding(KitSpace.Card), verticalArrangement = Arrangement.spacedBy(KitSpace.Gap)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, color = c.text, style = KitType.CardTitle, modifier = Modifier.weight(1f), maxLines = 1)
-                SquareButton(Glyph.Remove, stringResource(Res.string.close), 28.dp, onClick = onClose)
+                SquareButton(Glyph.Remove, stringResource(Res.string.close), 28.dp, keys = arrayOf(KeyAction.Close), onClick = onClose)
             }
             // On a short screen, like a phone on its side, the list gets less, so most of the map stays clear.
             val screen = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }

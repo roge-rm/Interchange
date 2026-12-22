@@ -190,7 +190,15 @@
     <string name="keys">Touches</string>
     <string name="key_pause">Pause ou reprise</string>
     <string name="key_close">Retour ou menu</string>
-    <string name="key_pan">Déplacer la carte</string>
+    <string name="key_pan_up">Déplacer la carte vers le haut</string>
+    <string name="key_pan_down">Déplacer la carte vers le bas</string>
+    <string name="key_pan_left">Déplacer la carte vers la gauche</string>
+    <string name="key_pan_right">Déplacer la carte vers la droite</string>
+    <string name="key_press">Appuyez sur une touche</string>
+    <string name="key_used">%1$s sert à %2$s</string>
+    <string name="key_swap">Échanger</string>
+    <string name="keys_reset">Rétablir les touches</string>
+    <string name="edge_scroll">Défilement aux bords</string>
     <string name="key_space">Espace</string>
     <string name="key_esc">Échap</string>
     <string name="key_delete">Suppr</string>

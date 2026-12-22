@@ -246,7 +246,7 @@ fun NewGameScreen(packs: List<Pack>, onStart: (NewGame, List<Pack>) -> Unit, onB
                     Glyph.Renew, c.text,
                     Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
                         .clickable(onClickLabel = newSeed, role = Role.Button) { seed = Random.nextLong(1, 1_000_000) }
-                        .padding(11.dp).semantics { contentDescription = newSeed },
+                        .tooltip(newSeed).padding(11.dp).semantics { contentDescription = newSeed },
                 )
             },
             colors = OutlinedTextFieldDefaults.colors(
@@ -688,11 +688,15 @@ private fun SettingsPage(section: SettingsSection, settings: Settings) {
             VolumeSlider(stringResource(Res.string.sound_music), settings.music, set = { settings.music = it }, settled = { settings.save() })
         }
         SettingsSection.Controls -> {
+            val desktop = desktopUi()
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 SideBySide(maxWidth >= 560.dp, verticalAlignment = Alignment.Top, first = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Head(stringResource(Res.string.keys))
-                        KeyList()
+                        if (desktop) {
+                            TogglePill(stringResource(Res.string.edge_scroll), settings.edgeScroll, Modifier.fillMaxWidth()) { settings.edgeScroll = it; settings.save() }
+                            KeyEditor { settings.save() }
+                        } else KeyList()
                     }
                 }, second = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

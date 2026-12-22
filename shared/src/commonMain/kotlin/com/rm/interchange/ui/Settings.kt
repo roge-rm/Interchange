@@ -45,6 +45,8 @@ class Settings {
     var rejoin by mutableStateOf(LastGame("", 0, -1, ""))
     /** The first-route checklist in new games. Turned off when it's dismissed or done. */
     var checklist by mutableStateOf(true)
+    /** The map moves while the mouse is at an edge of the screen, on desktop. */
+    var edgeScroll by mutableStateOf(false)
     /** The game the checklist is going in, as [checklistKey] gives it, and the steps ticked there, a bit each. */
     var checklistGame = ""
     var checklistTicks = 0
@@ -57,6 +59,7 @@ class Settings {
         files.write(FILE, ("language=$language\ncolours=${if (safeColours) "safe" else "standard"}\nautosave=$autosave\ngrid=$grid\nheights=$heights\nsnow=$snow\ncondition=$condition\nreserved=$reserved\npriority=$priority\nrisk=$risk\n" +
             "sound=$sound\nworld=$world\ntools=$tools\nmusic=$music\naudioOutput=${audioOutput.replace('\n', ' ').replace('\r', ' ')}\n" +
             "player=${playerName.replace('\n', ' ')}\naddress=${lastAddress.replace('\n', ' ')}\nclient=$client\n" +
+            "edgeScroll=$edgeScroll\nkeys=${KeyMap.bindings.write()}\n" +
             "checklist=$checklist\nchecklistGame=$checklistGame\nchecklistTicks=$checklistTicks\n" +
             "chapters=${chaptersWon.sorted().joinToString(",")}\n" +
             "rejoinAddress=${rejoin.address.replace('\n', ' ')}\nrejoinPort=${rejoin.port}\nrejoinCompany=${rejoin.company}\n" +
@@ -71,6 +74,7 @@ class Settings {
 
         fun load(): Settings {
             val s = Settings()
+            KeyMap.bindings = KeyBindings()
             val text = files.read(FILE)?.decodeToString() ?: ""
             for (line in text.lines()) {
                 val (k, v) = line.split("=", limit = 2).takeIf { it.size == 2 } ?: continue
@@ -81,6 +85,8 @@ class Settings {
                     "grid" -> s.grid = v == "true"
                     "heights" -> s.heights = v == "true"
                     "snow" -> s.snow = v == "true"
+                    "edgeScroll" -> s.edgeScroll = v == "true"
+                    "keys" -> KeyMap.bindings = KeyBindings.parse(v)
                     "condition" -> s.condition = v == "true"
                     "reserved" -> s.reserved = v == "true"
                     "priority" -> s.priority = v == "true"

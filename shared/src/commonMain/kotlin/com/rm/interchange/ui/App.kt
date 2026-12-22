@@ -297,6 +297,8 @@ private fun Root(settings: Settings) {
     var gameId by remember { mutableStateOf("") }
     var leaving by remember { mutableStateOf<Leaving?>(null) }
     var saveFailed by remember { mutableStateOf(false) }
+    // Saving was asked for by its key, so it goes back to the game rather than the menu.
+    var savingByKey by remember { mutableStateOf(false) }
     // A game loaded or quit takes its service window with it.
     LaunchedEffect(runner) {
         if (!kept.rejoined) openService.value = null
@@ -657,6 +659,28 @@ private fun Root(settings: Settings) {
             delay(500)
         }
     }
+    /** A key for one of the menu's windows, or to save; false where it can't be done. */
+    fun windowKey(action: KeyAction): Boolean {
+        window = when (action) {
+            KeyAction.Vehicles -> Win.Vehicles
+            KeyAction.Industries -> Win.Industries
+            KeyAction.Companies -> Win.Companies
+            KeyAction.Save -> when {
+                editing -> Win.SaveScenario
+                runner?.remote != null || testing != null -> return false
+                else -> {
+                    saves = SavedGames.list()
+                    saveFailed = false
+                    savingByKey = true
+                    Win.SaveName
+                }
+            }
+            else -> return false
+        }
+        saved = false
+        return true
+    }
+
     var readChat by remember { mutableStateOf<ChatLine?>(null) }
     LaunchedEffect(window, lastChat) { if (window == Win.Chat) readChat = lastChat }
     val inMultiplayer = host != null || runner?.remote != null
@@ -835,6 +859,7 @@ private fun Root(settings: Settings) {
                     Box(Modifier.fillMaxSize().background(LocalColors.current.page))
                 } else {
                     Playing(r, s, settings, kept, pick, copyPick, onMenu = { saved = false; window = Win.Menu }, onOverlays = { window = Win.Overlays }, onFinances = { window = Win.Finances }, onTown = { town = it; window = Win.Town }, goTo = goTo, showVehicle = showVehicle,
+                        onWindowKey = ::windowKey,
                         onMap = { window = Win.Map }, overview = window == Win.Map, townOpen = window == Win.Town, onCloseOverview = { window = null },
                         onChat = if (inMultiplayer) ({ window = Win.Chat }) else null, chatUnread = lastChat != null && lastChat !== readChat)
                 }
@@ -862,7 +887,7 @@ private fun Root(settings: Settings) {
                 saved,
                 canSave = runner?.remote == null && testing == null,
                 onEditor = testing?.let { bytes -> { openScenario({ bytes }, edit = true) } },
-                onSave = { saves = SavedGames.list(); saveFailed = false; window = Win.SaveName },
+                onSave = { saves = SavedGames.list(); saveFailed = false; savingByKey = false; window = Win.SaveName },
                 onLoad = { saves = SavedGames.list(); window = Win.Load },
                 onNew = { window = null; editorNew = false; screen = Screen.NewGame },
                 onPlayers = if (LanDiscovery.available || runner?.remote != null) ({ hostProblem = null; window = Win.Players }) else null,
@@ -889,11 +914,11 @@ private fun Root(settings: Settings) {
                                 if (written) {
                                     saves = SavedGames.list()
                                     saved = true
-                                    window = Win.Menu
+                                    window = if (savingByKey) null else Win.Menu
                                 } else saveFailed = true
                             }
                         }
-                    }) { window = Win.Menu }
+                    }) { window = if (savingByKey) null else Win.Menu }
                 }
             }
             Win.Load -> LoadWindow(
@@ -1036,12 +1061,13 @@ private fun Root(settings: Settings) {
         if (backShown) Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp), contentAlignment = Alignment.TopCenter) {
             ChromeBox { Text(stringResource(Res.string.back_in_game), color = LocalColors.current.text, style = KitType.Body, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) }
         }
+        TooltipHost(Modifier.matchParentSize())
     } }
 }
 
 /** A game being played: waits for the world to be made, then shows it. */
 @Composable
-private fun Playing(runner: GameThread, sheets: Sheets, settings: Settings, kept: KeptView, pick: MapPick?, copyPick: MutableState<CopyPick?>, onMenu: () -> Unit, onOverlays: () -> Unit, onFinances: () -> Unit, onTown: (Int) -> Unit, goTo: MutableState<Pair<Float, Float>?>, showVehicle: MutableState<ShowVehicle?>, onChat: (() -> Unit)?, chatUnread: Boolean, onMap: () -> Unit, overview: Boolean, townOpen: Boolean, onCloseOverview: () -> Unit) {
+private fun Playing(runner: GameThread, sheets: Sheets, settings: Settings, kept: KeptView, pick: MapPick?, copyPick: MutableState<CopyPick?>, onMenu: () -> Unit, onOverlays: () -> Unit, onFinances: () -> Unit, onTown: (Int) -> Unit, goTo: MutableState<Pair<Float, Float>?>, showVehicle: MutableState<ShowVehicle?>, onChat: (() -> Unit)?, chatUnread: Boolean, onMap: () -> Unit, overview: Boolean, townOpen: Boolean, onCloseOverview: () -> Unit, onWindowKey: (KeyAction) -> Boolean) {
     var world by remember(runner) { mutableStateOf<World?>(null) }
     // Picks up the world once it's made, or when a server sends it again.
     LaunchedEffect(runner) {
@@ -1060,11 +1086,11 @@ private fun Playing(runner: GameThread, sheets: Sheets, settings: Settings, kept
         Box(Modifier.fillMaxSize().background(LocalColors.current.page))
         return
     }
-    key(runner, w) { CompositionLocalProvider(LocalCargo provides remember(w.roster, w.cargoCount) { cargoInPlay(w) }) { GameScreen(runner, w, sheets, settings, kept, pick, copyPick, onMenu, onOverlays, onFinances, onTown, goTo, showVehicle, onChat, chatUnread, onMap, overview, townOpen, onCloseOverview) } }
+    key(runner, w) { CompositionLocalProvider(LocalCargo provides remember(w.roster, w.cargoCount) { cargoInPlay(w) }) { GameScreen(runner, w, sheets, settings, kept, pick, copyPick, onMenu, onOverlays, onFinances, onTown, goTo, showVehicle, onChat, chatUnread, onMap, overview, townOpen, onCloseOverview, onWindowKey) } }
 }
 
 @Composable
-private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, settings: Settings, kept: KeptView, pick: MapPick?, copyPick: MutableState<CopyPick?>, onMenu: () -> Unit, onOverlays: () -> Unit, onFinances: () -> Unit, onTown: (Int) -> Unit, goTo: MutableState<Pair<Float, Float>?>, showVehicle: MutableState<ShowVehicle?>, onChat: (() -> Unit)?, chatUnread: Boolean, onMap: () -> Unit, overview: Boolean, townOpen: Boolean, onCloseOverview: () -> Unit) {
+private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, settings: Settings, kept: KeptView, pick: MapPick?, copyPick: MutableState<CopyPick?>, onMenu: () -> Unit, onOverlays: () -> Unit, onFinances: () -> Unit, onTown: (Int) -> Unit, goTo: MutableState<Pair<Float, Float>?>, showVehicle: MutableState<ShowVehicle?>, onChat: (() -> Unit)?, chatUnread: Boolean, onMap: () -> Unit, overview: Boolean, townOpen: Boolean, onCloseOverview: () -> Unit, onWindowKey: (KeyAction) -> Boolean) {
     val me = runner.company
     val c = LocalColors.current
     // The drawings of this game's vehicles: the base pack's come with the app, the others from their packs.
@@ -1632,11 +1658,28 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         else stringResource(Res.string.drag_label, tiles, money(cost))
     }
     val shortOf = dragged != null && dragged.second > money
+    // What a right click on the map does, set below with the keys.
+    val cancelling = remember { arrayOf<() -> Unit>({}) }
     val measurer = rememberCappedMeasurer()
     // Money as the language writes it, for drawing over the map outside composition.
     val moneyPattern = stringResource(Res.string.money, "%s")
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Where the mouse is with no button down, for edge scrolling; not state, as only the frame loop reads it.
+    val pointer = remember { arrayOf(androidx.compose.ui.geometry.Offset.Unspecified) }
+    val watchPointer = Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                val p = e.changes.firstOrNull() ?: continue
+                pointer[0] = if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Exit ||
+                    p.type != androidx.compose.ui.input.pointer.PointerType.Mouse || p.pressed
+                ) androidx.compose.ui.geometry.Offset.Unspecified else p.position
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().then(watchPointer)) {
         val layout = screenLayout(maxWidth, maxHeight)
+        val edgeScroll = rememberUpdatedState(settings.edgeScroll && isDesktop(maxWidth, maxHeight))
+        val edgeZone = with(LocalDensity.current) { EDGE_ZONE.dp.toPx() }
         // A buying list takes up to a good share of an upright screen; on a short one, whatever its card has left.
         val listHeight = if (layout.short) maxHeight else (maxHeight * 0.42f).coerceIn(160.dp, 400.dp)
         val gap = if (layout.compact) 6.dp else 10.dp
@@ -1678,6 +1721,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             onSharp = { mapSharp.value = true },
             onHover = { hover.value = it },
             clockFrames = !overview,
+            onRightClick = { cancelling[0]() },
             overlays = (if (settings.grid) MapOverlays.GRID else 0) or (if (settings.heights) MapOverlays.HEIGHTS else 0) or
                 (if (settings.snow) MapOverlays.SNOW else 0) or (if (settings.condition) MapOverlays.CONDITION else 0) or (if (settings.safeColours) MapOverlays.SAFE else 0),
             labels = { into ->
@@ -1887,6 +1931,28 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         }
         val toolFocus = remember { androidx.compose.ui.focus.FocusRequester() }
 
+        // Puts down what's in hand or closes the card, in that order; false with nothing to close.
+        fun cancel(): Boolean {
+            when {
+                pick != null -> pick.onCancel()
+                copyPick.value != null -> copyPick.value = null
+                addingStops != null || addingRoadStops != null || addingCraftStops != null -> {
+                    addingStops = null
+                    addingRoadStops = null
+                    addingCraftStops = null
+                }
+                selected != null -> selected = null
+                tool != Tool.Inspect -> {
+                    if (tool != Tool.Remove) lastTool[tool.group] = tool
+                    tool = Tool.Inspect
+                    endGesture(true)
+                }
+                else -> return false
+            }
+            return true
+        }
+        SideEffect { cancelling[0] = { cancel() } }
+
         // Keys, as the buttons they stand for. Esc lets go of a pick, a card or the tool, in that order, then opens the menu.
         fun onKey(action: KeyAction): Boolean {
             val g = action.group
@@ -1918,22 +1984,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     paused = !paused
                     runner.paused = paused
                 }
-                KeyAction.Close -> when {
-                    pick != null -> pick.onCancel()
-                    copyPick.value != null -> copyPick.value = null
-                    addingStops != null || addingRoadStops != null || addingCraftStops != null -> {
-                        addingStops = null
-                        addingRoadStops = null
-                        addingCraftStops = null
-                    }
-                    selected != null -> selected = null
-                    tool != Tool.Inspect -> {
-                        if (tool != Tool.Remove) lastTool[tool.group] = tool
-                        tool = Tool.Inspect
-                        endGesture(true)
-                    }
-                    else -> onMenu()
-                }
+                KeyAction.Close -> if (!cancel()) onMenu()
                 KeyAction.ZoomIn, KeyAction.ZoomOut -> if (w > 0f) {
                     // Round the gamepad's cursor while it's out, else the middle.
                     val c = Gamepad.cursor.value
@@ -1954,6 +2005,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 KeyAction.Map -> onMap()
                 KeyAction.Finances -> onFinances()
                 KeyAction.Overlays -> onOverlays()
+                KeyAction.Vehicles, KeyAction.Industries, KeyAction.Companies, KeyAction.Save -> return onWindowKey(action)
                 KeyAction.Remove -> if (me >= 0) pickRemove() else return false
                 else -> return false
             }
@@ -1985,6 +2037,13 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     if (KeyAction.PanDown in held) dy -= step
                     if (KeyAction.PanLeft in held) dx += step
                     if (KeyAction.PanRight in held) dx -= step
+                    if (dx != 0f || dy != 0f) view.pan(dx, dy)
+                }
+                val at = pointer[0]
+                if (edgeScroll.value && at.isSpecified && !KeyInput.windowOpen) {
+                    val step = KEY_PAN * minOf(mapSize.width, mapSize.height) * dt
+                    val dx = if (at.x < edgeZone) step else if (at.x > mapSize.width - edgeZone) -step else 0f
+                    val dy = if (at.y < edgeZone) step else if (at.y > mapSize.height - edgeZone) -step else 0f
                     if (dx != 0f || dy != 0f) view.pan(dx, dy)
                 }
                 if (Gamepad.shown.value && KeyInput.cursorMode && mapSize.width > 0f) {
@@ -2880,6 +2939,9 @@ private const val HOVER_MILLIS = 500L
 
 /** How much a press of + or - zooms by. */
 private const val KEY_ZOOM = 1.25f
+
+/** How near an edge of the screen the mouse scrolls the map from, in dp. */
+private const val EDGE_ZONE = 8
 
 /** How fast the arrow keys move the map, in shares of the screen's short side a second. */
 private const val KEY_PAN = 0.8f

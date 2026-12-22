@@ -207,7 +207,15 @@
     <string name="keys">Keys</string>
     <string name="key_pause">Pause or play</string>
     <string name="key_close">Back or menu</string>
-    <string name="key_pan">Move the map</string>
+    <string name="key_pan_up">Move the map up</string>
+    <string name="key_pan_down">Move the map down</string>
+    <string name="key_pan_left">Move the map left</string>
+    <string name="key_pan_right">Move the map right</string>
+    <string name="key_press">Press a key</string>
+    <string name="key_used">%1$s is used for %2$s</string>
+    <string name="key_swap">Swap</string>
+    <string name="keys_reset">Reset keys</string>
+    <string name="edge_scroll">Edge scrolling</string>
     <string name="key_space">Space</string>
     <string name="key_esc">Esc</string>
     <string name="key_delete">Delete</string>

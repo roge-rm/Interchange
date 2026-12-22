@@ -1,5 +1,8 @@
 package com.rm.interchange.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -25,6 +28,22 @@ fun screenLayout(width: Dp, height: Dp): ScreenLayout {
     }
     return ScreenLayout(shape, large = shortSide >= LARGE_SHORT, short = height < SHORT_HEIGHT, narrow = width < NARROW_WIDTH)
 }
+
+/**
+ * Whether the desktop's behaviour applies to a window this size: a mouse, and room enough. Anything smaller goes by the
+ * phone's layout.
+ */
+fun isDesktop(width: Dp, height: Dp): Boolean = hasMouse() && width >= DESKTOP_WIDTH && height >= DESKTOP_HEIGHT
+
+/** [isDesktop] for the app's window. */
+@Composable
+fun desktopUi(): Boolean {
+    val size = LocalWindowInfo.current.containerSize
+    return with(LocalDensity.current) { isDesktop(size.width.toDp(), size.height.toDp()) }
+}
+
+private val DESKTOP_WIDTH = 1000.dp
+private val DESKTOP_HEIGHT = 600.dp
 
 /** The squarest ordinary phone is past 1.9 and the square ones are under 1.2. */
 private const val SQUARE_RATIO = 1.4f

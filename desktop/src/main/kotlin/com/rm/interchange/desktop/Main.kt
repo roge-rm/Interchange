@@ -5,10 +5,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
@@ -86,13 +82,6 @@ fun main() {
             icon = appIcon(),
             state = state,
             onCloseRequest = ::close,
-            onPreviewKeyEvent = {
-                if (it.key != Key.F11) false
-                else {
-                    if (it.type == KeyEventType.KeyDown) controls.fullScreen = !controls.fullScreen
-                    true
-                }
-            },
         ) {
             picker = DesktopPicker(window)
             // X11 only learns how big the frame is once the window shows, and keeps a few pixels more than asked for

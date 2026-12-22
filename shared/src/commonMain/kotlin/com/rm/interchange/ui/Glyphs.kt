@@ -18,7 +18,7 @@ enum class Glyph {
     Signal, Station, Depot, Bridge, Tunnel,
     RoadStop, Canal, Dock, Lock, Airport,
     Raise, Lower, Level, Tree, Clear,
-    Pause, Play, Speed, TurnLeft, TurnRight, Remove, Lift, Menu,
+    Pause, Play, Speed, TurnLeft, TurnRight, ViewLeft, ViewRight, Remove, Lift, Menu,
     Save, Folder, Plus, Minus, Gear, Home, Package, Layers, Grid, Heights, Renew, Replace, Back, Waypoint, Wires, Shed, Fence, OneWay, Dome,
     TrackAuto, PieceX, PieceY, PieceN, PieceE, PieceS, PieceW,
     Chat, People, Flag, Tick, Up, Down,
@@ -121,6 +121,9 @@ private class GlyphPen(val scope: DrawScope, val u: Float, val dx: Float, val dy
             Glyph.Speed -> { shape(true, 4f, 6f, 11f, 12f, 4f, 18f); shape(true, 12f, 6f, 19f, 12f, 12f, 18f) }
             Glyph.TurnLeft -> { arc(12f, 13f, 7f, 200f, 250f); open(3f, 7f, 5f, 11f, 9f, 9f) }
             Glyph.TurnRight -> { arc(12f, 13f, 7f, 90f, 250f); open(21f, 7f, 19f, 11f, 15f, 9f) }
+            // Turning the view: a tile of the map with an arrow going round behind it.
+            Glyph.ViewLeft -> { shape(false, 3f, 16f, 12f, 11.5f, 21f, 16f, 12f, 20.5f); arc(12f, 12f, 8f, 200f, 140f); open(3.2f, 4.8f, 4.5f, 9.3f, 9f, 8.6f) }
+            Glyph.ViewRight -> { shape(false, 3f, 16f, 12f, 11.5f, 21f, 16f, 12f, 20.5f); arc(12f, 12f, 8f, 200f, 140f); open(20.8f, 4.8f, 19.5f, 9.3f, 15f, 8.6f) }
             Glyph.Remove -> { line(7f, 7f, 17f, 17f); line(17f, 7f, 7f, 17f) }
             Glyph.Lift -> { draw(Glyph.Rail); line(3f, 21f, 21f, 3f, 2.5f) }
             Glyph.Menu -> { line(5f, 7f, 19f, 7f, 2.5f); line(5f, 12f, 19f, 12f, 2.5f); line(5f, 17f, 19f, 17f, 2.5f) }

@@ -548,7 +548,7 @@ fun <T> OptionGroup(options: List<T>, selected: T, glyph: (T) -> Glyph, label: (
                     .heightIn(min = TOUCH_TARGET)
                     .clip(RoundedCornerShape(KitSpace.InnerCorner))
                     .background(if (on) c.accent else c.button)
-                    .then(if (labels) Modifier else Modifier.semantics { contentDescription = label(o) })
+                    .then(if (labels) Modifier else Modifier.tooltip(label(o)).semantics { contentDescription = label(o) })
                     .selectable(selected = on, role = Role.RadioButton) { onSelect(o) }
                     .padding(horizontal = 4.dp, vertical = 5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

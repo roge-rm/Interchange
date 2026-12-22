@@ -17,18 +17,14 @@ import androidx.compose.ui.unit.dp
 import com.rm.interchange.res.*
 import org.jetbrains.compose.resources.stringResource
 
-/** Map controls use the same selected tiles as the top bar, with names on a long press. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Map controls use the same selected tiles as the top bar, with names on a long press or under the mouse. */
 @Composable
 internal fun MapTile(glyph: Glyph, label: String, selected: Boolean, side: Dp, enabled: Boolean = true, onClick: () -> Unit) {
-    TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
-        tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState()) {
-        val c = LocalColors.current
-        Box(Modifier.size(side).clip(RoundedCornerShape(9.dp)).background(if (selected) c.accent else c.button)
-            .semantics { contentDescription = label; this.selected = selected }
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
-            GlyphIcon(glyph, if (selected) c.onAccent else if (enabled) c.text else c.textDim.copy(alpha = 0.4f), Modifier.size(20.dp))
-        }
+    val c = LocalColors.current
+    Box(Modifier.size(side).tooltip(label, longPress = true).clip(RoundedCornerShape(9.dp)).background(if (selected) c.accent else c.button)
+        .semantics { contentDescription = label; this.selected = selected }
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        GlyphIcon(glyph, if (selected) c.onAccent else if (enabled) c.text else c.textDim.copy(alpha = 0.4f), Modifier.size(20.dp))
     }
 }
 
