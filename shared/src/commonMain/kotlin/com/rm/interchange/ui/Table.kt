@@ -20,7 +20,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -176,10 +179,15 @@ fun <T : Any> DataTable(
     }
 }
 
-/** Words or a figure in a table's row, on one line. */
+/** Words or a figure in a table's row, on one line, with all of it in a [tip] under the mouse if it's cut short. */
 @Composable
-fun Cell(text: String, colour: Color = LocalColors.current.text, end: Boolean = false) =
-    Text(text, color = colour, style = KitType.Cell, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = if (end) TextAlign.End else null)
+fun Cell(text: String, colour: Color = LocalColors.current.text, end: Boolean = false, tip: Boolean = false) {
+    var cut by remember { mutableStateOf(false) }
+    Text(
+        text, if (tip && cut) Modifier.tooltip(text) else Modifier, color = colour, style = KitType.Cell, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        textAlign = if (end) TextAlign.End else null, onTextLayout = if (tip) { r -> cut = r.hasVisualOverflow } else null,
+    )
+}
 
 /** [amount] of money in a table's row, red for a loss. */
 @Composable

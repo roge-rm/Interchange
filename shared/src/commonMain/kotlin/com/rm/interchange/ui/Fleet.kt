@@ -96,7 +96,8 @@ internal fun FleetTable(runner: GameThread, roster: Roster, kind: Int, group: In
             }
         },
         TableColumn("status", stringResource(Res.string.column_status), 96.dp, 3f, value = { it.statusOrder }) {
-            Cell(it.status(), statusColour(it.wrecked, it.wrong))
+            val status = it.status()
+            Cell(status, statusColour(it.wrecked, it.wrong), tip = true)
         },
         TableColumn("profit", stringResource(Res.string.head_profit), 68.dp, 0.5f, end = true, value = { it.thisYear }) { MoneyCell(it.thisYear) },
         TableColumn("last", stringResource(Res.string.last_year), 68.dp, 0.5f, end = true, value = { it.lastYear }) { MoneyCell(it.lastYear) },
@@ -104,7 +105,7 @@ internal fun FleetTable(runner: GameThread, roster: Roster, kind: Int, group: In
         TableColumn("reliability", stringResource(Res.string.reliability), 60.dp, end = true, down = false, value = { it.reliability }) {
             Cell(stringResource(Res.string.percent, it.reliability), if (it.reliability < 34) c.bad else c.text, end = true)
         },
-        TableColumn("load", stringResource(Res.string.head_load), 58.dp, end = true, value = { it.load }) { r ->
+        TableColumn("load", stringResource(Res.string.head_load), 78.dp, end = true, value = { it.load }) { r ->
             r.load?.let { Cell(stringResource(Res.string.percent, it), end = true) }
         },
         TableColumn("late", stringResource(Res.string.column_late), 56.dp, 0.9f, end = true, value = { it.late }) { r ->
