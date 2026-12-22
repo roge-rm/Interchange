@@ -148,4 +148,20 @@ class KeyMapTest {
         assertTrue(!isDesktop(999.dp, 700.dp))
         assertTrue(!isDesktop(1200.dp, 599.dp))
     }
+
+    @Test
+    fun escLeavesAFieldBesideTheMap() {
+        var left = 0
+        KeyInput.focusRoot = { left++; KeyInput.typing = 0 }
+        try {
+            KeyInput.typing = 1
+            assertTrue(!KeyInput.pad(KeyAction.Pause))
+            assertEquals(0, left)
+            assertTrue(KeyInput.pad(KeyAction.Close))
+            assertEquals(1, left)
+        } finally {
+            KeyInput.focusRoot = null
+            KeyInput.typing = 0
+        }
+    }
 }
