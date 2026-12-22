@@ -63,6 +63,13 @@ class GameCards internal constructor(
         return spot
     }
 
+    /** Shows tiles [a] and [b] of the map together. */
+    fun frame(a: Int, b: Int) {
+        if (mapSize.width <= 0f) return
+        val w = world.width
+        view.frame(a % w + 0.5f, a / w + 0.5f, b % w + 0.5f, b / w + 0.5f, mapSize.width, mapSize.height)
+    }
+
     /** Goes to a vehicle and opens its card. */
     fun show(v: ShowVehicle) {
         copyPick.value = null

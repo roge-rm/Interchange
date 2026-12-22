@@ -1140,7 +1140,7 @@ internal fun World.tryFreightToTown(r: Rival, c: Company, from: Industry, to: To
 }
 
 /** Where a road to [ind] can end: road a step or two outside it, or flat land there a road can be laid on. */
-private fun World.around(ind: Industry): List<Int> {
+internal fun World.around(ind: Industry): List<Int> {
     val kind = roster.industries[ind.kind]
     val out = ArrayList<Int>()
     for (y in ind.y - 2..ind.y + kind.along(ind.turn) + 1) for (x in ind.x - 2..ind.x + kind.across(ind.turn) + 1) {
@@ -1268,7 +1268,7 @@ private fun World.undo(c: Company, vararg tiles: Int): Tried {
 }
 
 /** [path] cut into straight runs of road to lay, each starting where the last ended. */
-private fun runs(company: Int, path: IntArray, surface: Int): List<Command.Road> {
+internal fun runs(company: Int, path: IntArray, surface: Int): List<Command.Road> {
     val out = ArrayList<Command.Road>()
     var start = 0
     for (k in 1 until path.size) {
@@ -1350,14 +1350,14 @@ private fun World.placeStop(c: Company, x0: Int, y0: Int, x1: Int, y1: Int, end:
 }
 
 /** Packed tile [p] (x in the low 16 bits, y above) as a tile index. */
-private fun World.tileOf(p: Int) = index(p and 0xffff, p ushr 16)
+internal fun World.tileOf(p: Int) = index(p and 0xffff, p ushr 16)
 
 /** Whether road edges [edges] make a straight road. */
-private fun straightEdges(edges: Int) =
+internal fun straightEdges(edges: Int) =
     edges == roadBit(Track.XM) or roadBit(Track.XP) || edges == roadBit(Track.YM) or roadBit(Track.YP)
 
 /** The road edges each tile of [path] will have once it's laid, by tile index. */
-private fun World.laidEdges(path: IntArray): HashMap<Int, Int> {
+internal fun World.laidEdges(path: IntArray): HashMap<Int, Int> {
     val out = HashMap<Int, Int>()
     for (k in path.indices) {
         val i = tileOf(path[k])
@@ -1370,17 +1370,17 @@ private fun World.laidEdges(path: IntArray): HashMap<Int, Int> {
 }
 
 /** Whether tile [i] will be on the road [path] joins once [laid] is built: on it, or on road leading to either end. */
-private fun World.joinedBy(path: IntArray, laid: Map<Int, Int>): (Int) -> Boolean {
+internal fun World.joinedBy(path: IntArray, laid: Map<Int, Int>): (Int) -> Boolean {
     val first = tileOf(path.first())
     val last = tileOf(path.last())
     return { i -> i in laid || roadConnected(first, i) || roadConnected(last, i) }
 }
 
 /** A stop's tile and the spur of road to lay first to put it on, if any. */
-private class StopSite(val tile: Int, val spur: Command.Road?)
+internal class StopSite(val tile: Int, val spur: Command.Road?)
 
 /** Adds the edges [spur] lays to [laid]. */
-private fun World.addSpur(laid: HashMap<Int, Int>, spur: Command.Road) {
+internal fun World.addSpur(laid: HashMap<Int, Int>, spur: Command.Road) {
     val e = dirOf(spur.sx or (spur.sy shl 16), spur.ex or (spur.ey shl 16))
     val o = Track.opposite(e)
     var x = spur.sx
@@ -1420,7 +1420,7 @@ private fun World.stopSite(c: Company, x0: Int, y0: Int, x1: Int, y1: Int, end: 
 }
 
 /** As [stopSite] round [ind], from the [start] or far end of [path], or on a short spur off the new road if there's no straight road there. */
-private fun World.stopSiteBy(c: Company, ind: Industry, path: IntArray, start: Boolean, laid: Map<Int, Int>, joined: (Int) -> Boolean, apart: Int): StopSite? {
+internal fun World.stopSiteBy(c: Company, ind: Industry, path: IntArray, start: Boolean, laid: Map<Int, Int>, joined: (Int) -> Boolean, apart: Int): StopSite? {
     val kind = roster.industries[ind.kind]
     val reach = CATCHMENT - 1
     val x0 = ind.x - reach
@@ -1455,7 +1455,7 @@ private fun World.stopSiteBy(c: Company, ind: Industry, path: IntArray, start: B
 }
 
 /** Lays [site]'s spur and puts the stop on it; its tile, or null if it didn't go. */
-private fun World.stopAt(c: Company, site: StopSite): Int? {
+internal fun World.stopAt(c: Company, site: StopSite): Int? {
     site.spur?.let { apply(it) }
     apply(Command.RoadStop(c.id, site.tile % width, site.tile / width))
     return site.tile.takeIf { roadStops.containsKey(it) }
@@ -1465,7 +1465,7 @@ private fun World.stopAt(c: Company, site: StopSite): Int? {
  * Where a garage can go on free flat land beside the road near [stop] once [laid] is built, its door onto road
  * [joined] says is on the new road's network; its tile and door edge. [loose] looks [LOOSE_GARAGE_REACH] away.
  */
-private fun World.garageSite(stop: Int, laid: Map<Int, Int>, joined: (Int) -> Boolean, loose: Boolean = false): Pair<Int, Int>? {
+internal fun World.garageSite(stop: Int, laid: Map<Int, Int>, joined: (Int) -> Boolean, loose: Boolean = false): Pair<Int, Int>? {
     val reach = if (loose) LOOSE_GARAGE_REACH else GARAGE_REACH
     val sx = stop % width
     val sy = stop / width
@@ -1496,7 +1496,7 @@ private fun World.garageSite(stop: Int, laid: Map<Int, Int>, joined: (Int) -> Bo
 }
 
 /** Builds garage [site] from [garageSite]; its depot id, or null if it didn't go or doesn't reach [stop]. */
-private fun World.garageAt(c: Company, site: Pair<Int, Int>, stop: Int): Int? {
+internal fun World.garageAt(c: Company, site: Pair<Int, Int>, stop: Int): Int? {
     val (i, e) = site
     if (!roadConnected(index(i % width + Track.dx(e), i / width + Track.dy(e)), stop)) return null
     val before = depots.size
@@ -1561,7 +1561,7 @@ fun World.roadConnected(a: Int, b: Int): Boolean {
 }
 
 /** A road's way from near [from]'s middle to near [to]'s, along the towns' own roads at each end. */
-private fun World.roadPath(from: Town, to: Town): IntArray? {
+internal fun World.roadPath(from: Town, to: Town): IntArray? {
     fun ends(t: Town): List<Int> {
         val out = ArrayList<Int>()
         for (y in t.y - STOP_REACH..t.y + STOP_REACH) for (x in t.x - STOP_REACH..t.x + STOP_REACH) {
@@ -1578,7 +1578,7 @@ private fun World.roadPath(from: Town, to: Town): IntArray? {
  * ground, and on a slope keeps straight, so the road it lays meets itself level at every join. Null if there's none
  * within reach.
  */
-private fun World.roadPath(starts: List<Int>, goals: Set<Int>, gx: Int, gy: Int): IntArray? {
+internal fun World.roadPath(starts: List<Int>, goals: Set<Int>, gx: Int, gy: Int): IntArray? {
     if (starts.isEmpty() || goals.isEmpty()) return null
     // States are a tile and the edge it was come into by, 4 for a start.
     val best = HashMap<Int, Int>()
@@ -1703,13 +1703,13 @@ internal class LongHeap {
 }
 
 /** How far apart, in tiles, the ends of a railway are; past [RAIL_BEST] a longer one isn't worth more to it. */
-private const val RAIL_MIN = 16
+internal const val RAIL_MIN = 16
 private const val RAIL_MAX = 128
 private const val RAIL_BEST = 40
 /** Industries making less a month than this aren't worth a railway. */
-private const val RAIL_LEAST = 60
+internal const val RAIL_LEAST = 60
 /** Towns smaller than this aren't worth a railway. */
-private const val RAIL_TOWN = 100
+internal const val RAIL_TOWN = 100
 /** Railways tried at each look. */
 private const val RAIL_TRIES = 3
 /** Rail path search steps all rivals' jobs take in one tick, about 10 ms on a slow tablet. */
@@ -1735,9 +1735,9 @@ private const val PLAYER_REACH = 10
 private const val POOR_RATING = 110
 private const val MAX_PER_ROUTE = 6
 /** Towns smaller than this aren't worth a route. */
-private const val MIN_TOWN = 60
+internal const val MIN_TOWN = 60
 /** How far apart, in tiles, towns on a route are, and how far from home the nearer is. */
-private const val MIN_APART = 6
+internal const val MIN_APART = 6
 private const val MAX_APART = 36
 internal const val HOME_REACH = 48
 /** Tiles more a hard rival looks, and a rival for each loan limit in hand past the first. */
@@ -1752,7 +1752,7 @@ private const val TRIES = 3
 /** Tiles of a new road, from its end, tried for a spur to put an industry's stop on. */
 private const val SPUR_TRIES = 8
 /** How far from a town's middle its stop and the road's ends go, and from a stop its garage. */
-private const val STOP_REACH = 4
+internal const val STOP_REACH = 4
 private const val GARAGE_REACH = 3
 private const val LOOSE_GARAGE_REACH = 8
 /** Path costs: along a road already there, a new tile, a slope, a turn. */

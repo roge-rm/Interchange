@@ -39,7 +39,7 @@ internal fun World.railSite(ind: Industry, cx: Int, cy: Int): RailSite {
 internal fun railSite(t: Town, cx: Int, cy: Int) = RailSite(t.x - TOWN_REACH, t.y - TOWN_REACH, t.x + TOWN_REACH, t.y + TOWN_REACH, cx, cy, t.id)
 
 /** Whether tile [i] is clear for track or a platform: dry land with nothing built on it. */
-private fun World.railFree(i: Int): Boolean {
+internal fun World.railFree(i: Int): Boolean {
     val x = i % width
     val y = i / width
     return !isWater(x, y) && track[i].toInt() == 0 && road[i].toInt() == 0 && house[i].toInt() == 0 && industryOf[i].toInt() == 0 &&
@@ -399,7 +399,7 @@ private fun World.railRuns(company: Int, path: IntArray): List<Command.Rail> {
 private fun World.next(a: Int, b: Int) = chebyshev(a % width, a / width, b % width, b / width) == 1
 
 /** A train for [cargo] that fits a platform: the engine and wagons of the day, how many wagons, and a snow plow ahead of the engine or none. */
-private class RailTrain(val engine: Engine, val wagon: Engine, val wagons: Int, val plow: Engine?)
+internal class RailTrain(val engine: Engine, val wagon: Engine, val wagons: Int, val plow: Engine?)
 
 /** The wedge plow a computer company fits its trains with where the snow lies in winter: weather on and a January normal below freezing. */
 private fun World.railPlow(): Engine? {
@@ -420,7 +420,7 @@ private const val JANUARY = 15
  * [loose] takes as many wagons as each engine can pull at a third the power, for the scripted test player. Battery
  * engines only when [tiles] between the ends fits their range, by [rivalFits]. Railcars, engines with seats of their own, pull nothing.
  */
-private fun World.railTrains(cargo: Int, load: Int, platforms: Int, loose: Boolean = false, tiles: Int = -1): List<RailTrain> {
+internal fun World.railTrains(cargo: Int, load: Int, platforms: Int, loose: Boolean = false, tiles: Int = -1): List<RailTrain> {
     val year = Calendar.year(startYear, day)
     // Rivals build no guideway or tube, so take no maglev cars or pods.
     val wagon = roster.available(year, false).filter { cargo in it.cargoes && it.capacity > 0 && it.plow == Plows.NONE && !it.future }
@@ -469,7 +469,7 @@ private fun World.pulls(e: Engine, wagon: Engine, n: Int, cargo: Int, plow: Engi
  * what comes to it, at the fare for its days on board. That's about [load] a month for freight, and for passengers
  * what [peopleA] and [peopleB] in reach of each end make, each way, at the rating its trains every so often earn.
  */
-private fun World.yearly(c: Company, train: RailTrain, cargo: Int, load: Int, peopleA: Int, peopleB: Int, tiles: Int, from: Int, to: Int, path: IntArray? = null, giveUp: Boolean = true): Long {
+internal fun World.yearly(c: Company, train: RailTrain, cargo: Int, load: Int, peopleA: Int, peopleB: Int, tiles: Int, from: Int, to: Int, path: IntArray? = null, giveUp: Boolean = true): Long {
     val capacity = train.wagon.capacity * train.wagons
     val there = oneWay(train, tiles, path)
     val trips = 365 / (there * 2) * capacity
@@ -501,7 +501,7 @@ private fun World.yearly(c: Company, train: RailTrain, cargo: Int, load: Int, pe
  * Work days [train] takes one way over [tiles] of track: a tile a day at 40-odd km/h, a fifth more for starting,
  * stopping and servicing, and a few days at each end; the bends on [path] count as the tiles they'd be at top speed.
  */
-private fun World.oneWay(train: RailTrain, tiles: Int, path: IntArray?): Int {
+internal fun World.oneWay(train: RailTrain, tiles: Int, path: IntArray?): Int {
     val sixteenths = tiles * 16 + (if (path != null) bendSixteenths(path, train) else 0)
     return sixteenths * KMH_PER_TILE_A_DAY * 6 / (5 * 16 * train.engine.speed(false).coerceAtLeast(1)) + 4
 }
@@ -531,7 +531,7 @@ private fun World.bendSixteenths(path: IntArray, train: RailTrain): Int {
  * About the passenger rating a station keeps with a train calling every [days] at [speed] km/h and [waiting] there:
  * the rating follows how long since the last call, so it's the average of that over the days between calls.
  */
-private fun railRating(days: Int, speed: Int, waiting: Int): Int {
+internal fun railRating(days: Int, speed: Int, waiting: Int): Int {
     val n = days.coerceAtLeast(1)
     var calls = 0
     for (d in 0 until n) calls += when {
@@ -555,7 +555,7 @@ private fun railRating(days: Int, speed: Int, waiting: Int): Int {
  * pulls down: each makes about 15/16 of a passenger a month before the rating's share.
  */
 private fun World.catchPeople(t: Terminus): Int {
-    if (catchmentDirty) workOutCatchment()
+    if (catchmentDirty && !looking) workOutCatchment()
     val a = t.platform(this, 1)
     val b = t.platform(this, t.n)
     val x0 = maxOf(0, minOf(a % width, b % width) - CATCHMENT)
@@ -579,7 +579,7 @@ private fun World.catchPeople(t: Terminus): Int {
  */
 private fun World.feederPeople(t: Terminus, id: Int): Int {
     val town = towns.getOrNull(id) ?: return 0
-    if (catchmentDirty) workOutCatchment()
+    if (catchmentDirty && !looking) workOutCatchment()
     val a = t.platform(this, 1)
     val b = t.platform(this, t.n)
     val px0 = minOf(a % width, b % width) - CATCHMENT
@@ -598,7 +598,7 @@ private fun World.feederPeople(t: Terminus, id: Int): Int {
 }
 
 /** Whether a station already has the house on tile [i]: [World.catchment] is tiles in order, each with its station. */
-private fun World.caught(i: Int): Boolean {
+internal fun World.caught(i: Int): Boolean {
     val c = catchment
     var lo = 0
     var hi = c.size / 2 - 1
@@ -612,7 +612,7 @@ private fun World.caught(i: Int): Boolean {
 }
 
 /** What [t] costs, its tender and plow with it. */
-private fun World.trainCost(t: RailTrain): Long = price(t.engine.cost + t.wagon.cost * t.wagons + (roster.getOrNull(t.engine.tender)?.cost ?: 0) + (t.plow?.cost ?: 0))
+internal fun World.trainCost(t: RailTrain): Long = price(t.engine.cost + t.wagon.cost * t.wagons + (roster.getOrNull(t.engine.tender)?.cost ?: 0) + (t.plow?.cost ?: 0))
 
 /**
  * Joins sites [sa] and [sb] by a railway carrying [cargo], [load] a month of freight or the passengers its stations
@@ -661,6 +661,8 @@ internal class RailJob(val picks: List<RailPick>, val payback: Int, val loose: B
     var reach: RailReach? = null
     /** Search steps left this tick, not saved. */
     var left = 0
+    /** Set by [RouteIdeas] to only look: told of the first line that would be built, which isn't. Not saved. */
+    var found: ((RailFound) -> Unit)? = null
     private var states: SearchStates? = null
     private var steps: RailSteps? = null
 
@@ -694,6 +696,9 @@ internal class RailJob(val picks: List<RailPick>, val payback: Int, val loose: B
     }
 }
 
+/** A line [RailJob.found] is told of: its ends, the way between, the houses in it, the track to lay, its train, and what it costs and makes a work year. */
+internal class RailFound(val a: Terminus, val b: Terminus, val path: IntArray, val houses: List<Int>, val runs: List<Command>, val train: RailTrain, val cost: Long, val profit: Long)
+
 /** A path search under way: its heap and steps so far, the states being [RailJob.states]. */
 internal class RailSearch(val clearing: Boolean, val limit: Int) {
     val heap = LongHeap()
@@ -702,7 +707,7 @@ internal class RailSearch(val clearing: Boolean, val limit: Int) {
 }
 
 /** What a pair of termini would carry and the trains that could run it; null if it isn't worth searching. */
-private class PairPlan(val pa: Int, val pb: Int, val trains: List<RailTrain>)
+internal class PairPlan(val pa: Int, val pb: Int, val trains: List<RailTrain>)
 
 private fun World.pairPlan(c: Company, p: RailPick, a: Terminus, b: Terminus, clearing: Boolean, loose: Boolean): PairPlan? {
     val passengers = p.cargo == Cargo.PASSENGERS
@@ -813,7 +818,7 @@ internal fun World.runPick(c: Company, job: RailJob, serves: (Station, Boolean) 
         if (tooMany(houses)) continue
         // What it'd carry, worked out again as the map may have changed while it searched.
         val plan = pairPlan(c, p, a, b, clearing, loose) ?: continue
-        return buildPair(c, p, a, b, plan, path, houses, payback, loose, serves, built) ?: continue
+        return buildPair(c, job, p, a, b, plan, path, houses, payback, loose, serves, built) ?: continue
     }
     return Tried.CANT
 }
@@ -836,7 +841,7 @@ private fun World.made(c: Company, p: RailPick, a: Terminus, b: Terminus, plan: 
 
 /** Prices the line along [path] and builds it if it pays and can be paid for; null to try the next pair. */
 private fun World.buildPair(
-    c: Company, p: RailPick, a: Terminus, b: Terminus, plan: PairPlan, path: IntArray, houses: List<Int>, payback: Int, loose: Boolean,
+    c: Company, job: RailJob, p: RailPick, a: Terminus, b: Terminus, plan: PairPlan, path: IntArray, houses: List<Int>, payback: Int, loose: Boolean,
     serves: (Station, Boolean) -> Boolean, built: (RivalRoute) -> Unit,
 ): Tried? {
     val passengers = p.cargo == Cargo.PASSENGERS
@@ -880,6 +885,11 @@ private fun World.buildPair(
     }
     cost += build(Prices.PLATFORM, Mix.PLATFORM) * (a.n + b.n) + build(Prices.DEPOT, Mix.DEPOT) + build(Prices.TRACK, Mix.TRACK) + build(Prices.SIGNAL, Mix.STEELWORK) + trainCost(train)
     if (payback > 0 && made(c, p, a, b, plan, train, tiles, path) * payback < cost) return null
+    // Only looking: what it would build goes back, and nothing's bought.
+    job.found?.let { tell ->
+        tell(RailFound(a, b, path, houses, runs + spans, train, cost, made(c, p, a, b, plan, train, tiles, path)))
+        return Tried.BUILT
+    }
     if (!afford(c, cost * 6 / 5)) return Tried.POOR
     // One that doesn't build, as the map changed while it searched, goes on to the next pair.
     val route = buildRail(c, a, b, houses, path, runs + spans, train, p.cargo, p.from, p.to, serves) ?: return null
@@ -887,7 +897,7 @@ private fun World.buildPair(
     return Tried.BUILT
 }
 
-private fun World.buildRail(
+internal fun World.buildRail(
     c: Company, a: Terminus, b: Terminus, houses: List<Int>, path: IntArray, runs: List<Command>, train: RailTrain, cargo: Int, from: Int, to: Int,
     serves: (Station, Boolean) -> Boolean,
 ): RivalRoute? {
@@ -1309,7 +1319,7 @@ private const val RAN_OUT_TRIES = 2
 private const val FLAT_TILES = 256 * 256
 /** For the scripted test player: the most steps searched, and a load big enough to fill the platforms. */
 private const val LOOSE_PATH_LIMIT = 600_000
-private const val LOOSE_LOAD = 10_000
+internal const val LOOSE_LOAD = 10_000
 /** Km/h for a train to go a tile a work day. */
 internal const val KMH_PER_TILE_A_DAY = 42
 /** Most work years another train on a line may take to pay for itself. */

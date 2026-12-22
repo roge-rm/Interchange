@@ -131,6 +131,8 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
     /** Building tiles in reach of a station and the station each sends to, worked out again when [catchmentDirty]. Not saved. */
     internal var catchment = IntArray(0)
     internal var catchmentDirty = true
+    /** Set while [RouteIdeas] reads the world, so what's worked out as needed stays as the game left it. Not saved. */
+    internal var looking = false
     /** Rail path search steps all rivals' railway jobs take in one tick. Tests set it lower. Not saved. */
     internal var railTickStates = RAIL_TICK_STATES
     /** Water tiles all rivals' shipping line looks take in one tick. Tests set it lower. Not saved. */

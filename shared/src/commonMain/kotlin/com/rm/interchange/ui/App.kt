@@ -2090,6 +2090,9 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 runner, worldView.value, me, folded = layout.compact, saved = settings.checklistTicks,
                 onTicks = { settings.checklistTicks = it; settings.save() },
                 onHide = { settings.checklist = false; settings.checklistGame = ""; settings.save() },
+                // On a narrow screen the panel would cover the places it shows.
+                foldOnShow = constraints.maxWidth < 600 * density.density,
+                onShow = { cards.frame(it.a, it.b) },
                 modifier = Modifier.align(Alignment.CenterStart).windowInsetsPadding(safe.only(WindowInsetsSides.Start)).padding(gap),
             )
         }
@@ -2665,9 +2668,14 @@ fun industryName(world: World, ind: Industry, lang: String): String =
 
 /** [ind]'s name, the [n]th of its kind by its town. */
 fun industryName(world: World, ind: Industry, lang: String, n: Int): String {
-    val number = if (n > 1) " $n" else ""
     val kind = world.roster.industries[ind.kind].name(lang)
-    val town = world.towns.getOrNull(ind.town)?.name ?: return kind + number
+    return industryName(world.towns.getOrNull(ind.town)?.name ?: "", kind, lang, n)
+}
+
+/** The name of the [n]th [kind] by [town], or by none if that's empty. */
+fun industryName(town: String, kind: String, lang: String, n: Int): String {
+    val number = if (n > 1) " $n" else ""
+    if (town.isEmpty()) return kind + number
     if (lang != "fr") return "$town $kind$number"
     val vowel = town.firstOrNull()?.lowercaseChar()?.let { it in "aeiouyhéèêàâîôû" } == true
     return (if (vowel) "$kind d'$town" else "$kind de $town") + number

@@ -162,6 +162,18 @@ class View(val mapWidth: Int, val mapHeight: Int) {
         halfWidth = (halfWidth * by).coerceIn(MIN_HALF_WIDTH, MAX_HALF_WIDTH * Zoom.LEVELS[Zoom.SHARPEST] / Zoom.LEVELS[0])
     }
 
+    /** Puts tiles ([ax], [ay]) and ([bx], [by]) both on a screen [w] by [hgt] pixels with room round them, no closer than a game opens at. */
+    fun frame(ax: Float, ay: Float, bx: Float, by: Float, w: Float, hgt: Float) {
+        focusX = (ax + bx) / 2
+        focusY = (ay + by) / 2
+        val dx = toViewX(ax, ay) - toViewX(bx, by)
+        val dy = toViewY(ax, ay) - toViewY(bx, by)
+        val across = kotlin.math.abs(dx - dy) + FRAME_TILES
+        // Half as tall as it's wide.
+        val down = (kotlin.math.abs(dx + dy) + FRAME_TILES) / 2
+        halfWidth = minOf(w * FRAMED / across, hgt * FRAMED / down).coerceIn(MIN_HALF_WIDTH, START_HALF_WIDTH)
+    }
+
     /**
      * The world point under screen point ([px], [py]), on the land: the
      * frontmost point whose ground is as high as the line of sight there.
@@ -196,6 +208,9 @@ class View(val mapWidth: Int, val mapHeight: Int) {
         /** The zoom a game opens at. */
         const val START_HALF_WIDTH = 64f
         const val MIN_HALF_WIDTH = 3f
+        /** The part of the screen [frame] fits two places in, and the tiles it leaves round them. */
+        private const val FRAMED = 0.7f
+        private const val FRAME_TILES = 6f
         const val MAX_HALF_WIDTH = 192f
     }
 }
