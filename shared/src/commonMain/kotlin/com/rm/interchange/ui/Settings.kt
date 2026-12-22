@@ -2,6 +2,7 @@ package com.rm.interchange.ui
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.rm.interchange.platform.files
@@ -47,6 +48,10 @@ class Settings {
     var checklist by mutableStateOf(true)
     /** The map moves while the mouse is at an edge of the screen, on desktop. */
     var edgeScroll by mutableStateOf(false)
+    /** How big the interface is drawn on desktop, one of [INTERFACE_SIZES]. */
+    var interfaceSize by mutableIntStateOf(100)
+    /** What each table is sorted by. */
+    val sorts = mutableStateMapOf<String, TableSort>()
     /** Where each kind of window was last dragged to on desktop. */
     val places = HashMap<String, Spot>()
     /** The game the checklist is going in, as [checklistKey] gives it, and the steps ticked there, a bit each. */
@@ -57,11 +62,16 @@ class Settings {
 
     val autosaveDays get() = AUTOSAVE_DAYS[autosave.coerceIn(0, AUTOSAVE_DAYS.size - 1)]
 
+    fun sortBy(table: String, sort: TableSort) {
+        sorts[table] = sort
+        save()
+    }
+
     fun save() {
         files.write(FILE, ("language=$language\ncolours=${if (safeColours) "safe" else "standard"}\nautosave=$autosave\ngrid=$grid\nheights=$heights\nsnow=$snow\ncondition=$condition\nreserved=$reserved\npriority=$priority\nrisk=$risk\n" +
             "sound=$sound\nworld=$world\ntools=$tools\nmusic=$music\naudioOutput=${audioOutput.replace('\n', ' ').replace('\r', ' ')}\n" +
             "player=${playerName.replace('\n', ' ')}\naddress=${lastAddress.replace('\n', ' ')}\nclient=$client\n" +
-            "edgeScroll=$edgeScroll\nplaces=${OpenWindows.write(places)}\nkeys=${KeyMap.bindings.write()}\n" +
+            "edgeScroll=$edgeScroll\ninterfaceSize=$interfaceSize\nsorts=${TableSort.write(sorts)}\nplaces=${OpenWindows.write(places)}\nkeys=${KeyMap.bindings.write()}\n" +
             "checklist=$checklist\nchecklistGame=$checklistGame\nchecklistTicks=$checklistTicks\n" +
             "chapters=${chaptersWon.sorted().joinToString(",")}\n" +
             "rejoinAddress=${rejoin.address.replace('\n', ' ')}\nrejoinPort=${rejoin.port}\nrejoinCompany=${rejoin.company}\n" +
@@ -88,6 +98,8 @@ class Settings {
                     "heights" -> s.heights = v == "true"
                     "snow" -> s.snow = v == "true"
                     "edgeScroll" -> s.edgeScroll = v == "true"
+                    "interfaceSize" -> v.toIntOrNull()?.let { if (it in INTERFACE_SIZES) s.interfaceSize = it }
+                    "sorts" -> s.sorts.putAll(TableSort.read(v))
                     "places" -> s.places.putAll(OpenWindows.read(v))
                     "keys" -> KeyMap.bindings = KeyBindings.parse(v)
                     "condition" -> s.condition = v == "true"

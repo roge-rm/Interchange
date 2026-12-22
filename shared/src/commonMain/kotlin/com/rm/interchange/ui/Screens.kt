@@ -669,6 +669,14 @@ private fun SettingsPage(section: SettingsSection, settings: Settings) {
             Head(stringResource(Res.string.colours))
             val sets = listOf(false, true)
             FillChips(sets, settings.safeColours, { stringResource(if (it) Res.string.colours_safe else Res.string.colours_standard) }) { settings.safeColours = it; settings.save() }
+            if (desktopUi()) {
+                // Only the sizes this window has room for.
+                val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+                val largest = with(LocalMapDensity.current ?: androidx.compose.ui.platform.LocalDensity.current) { largestInterface(window.width.toDp(), window.height.toDp()) }
+                val sizes = INTERFACE_SIZES.filter { it <= largest }
+                Head(stringResource(Res.string.interface_size))
+                FillChips(sizes, sizes.lastOrNull { it <= settings.interfaceSize } ?: 100, { stringResource(Res.string.percent, it) }) { settings.interfaceSize = it; settings.save() }
+            }
             Head(stringResource(Res.string.autosave_every))
             val levels = stringArrayResource(Res.array.autosave_levels)
             FillChips(Settings.AUTOSAVE_DAYS.indices.toList(), settings.autosave, { levels.getOrElse(it) { "$it" } }) { settings.autosave = it; settings.save() }
@@ -791,7 +799,7 @@ class ShowVehicle(val kind: Int, val id: Int, val x: Float, val y: Float) {
 
 /** Every vehicle the company has, and what it's doing. The chips keep to one kind. A tap goes to it and opens it. */
 @Composable
-fun VehiclesWindow(runner: com.rm.interchange.server.GameThread, onOpen: (ShowVehicle) -> Unit, onServices: () -> Unit, onUpgrades: () -> Unit, onClose: () -> Unit) {
+fun VehiclesWindow(runner: com.rm.interchange.server.GameThread, settings: Settings, onOpen: (ShowVehicle) -> Unit, onServices: () -> Unit, onUpgrades: () -> Unit, onClose: () -> Unit) {
     val me = LocalCompany.current
     val c = LocalColors.current
     val view by gameView(runner)
@@ -810,6 +818,7 @@ fun VehiclesWindow(runner: com.rm.interchange.server.GameThread, onOpen: (ShowVe
     LaunchedEffect(groups, group) {
         if (group >= 0 && groups.none { it.id == group }) group = -1
     }
+    val table = LocalFrame.current != null
     val list: @Composable () -> Unit = {
         val trains = if (kind == ShowVehicle.ALL || kind == ShowVehicle.TRAIN) v.trains.filter { it.owner == me && (selected == -1 || it.group == selected) }.byFleet({ it.number }, { it.id }) else emptyList()
         val roads = if (kind == ShowVehicle.ALL || kind == ShowVehicle.ROAD) v.roadVehicles.filter { it.owner == me && (selected == -1 || it.group == selected) }.byFleet({ it.number }, { it.id }) else emptyList()
@@ -824,7 +833,7 @@ fun VehiclesWindow(runner: com.rm.interchange.server.GameThread, onOpen: (ShowVe
         vehicleKind(kind, ShowVehicle.AIRCRAFT, stringResource(Res.string.group_air), aircraft, Glyph.Air, { aircraftName(it) }, { aircraftStatus(v, it) }, { it.wrecked }, { aircraftWrong(it) }, { it.profitThisYear }, { it.id }, { it.x }, { it.y }, onOpen)
     }
     Window(
-        stringResource(Res.string.vehicles), onClose, Glyph.Train, maxWidth = 880.dp, scrollable = false, header = {
+        stringResource(Res.string.vehicles), onClose, Glyph.Train, maxWidth = if (table) 960.dp else 880.dp, share = TABLE_SHARE, scrollable = false, header = {
             val filters: @Composable () -> Unit = {
                 FillChips(listOf(ShowVehicle.ALL, ShowVehicle.TRAIN, ShowVehicle.ROAD, ShowVehicle.SHIP, ShowVehicle.AIRCRAFT), kind, { k ->
                     stringResource(when (k) {
@@ -856,7 +865,18 @@ fun VehiclesWindow(runner: com.rm.interchange.server.GameThread, onOpen: (ShowVe
             }
         },
     ) {
-        if (kind == ShowVehicle.ALL || groups.isEmpty()) {
+        if (table) Column(verticalArrangement = Arrangement.spacedBy(KitSpace.Gap)) {
+            if (kind != ShowVehicle.ALL && groups.isNotEmpty()) {
+                FillChips(listOf(-1) + groups.map { it.id }, selected, { id ->
+                    if (id == -1) stringResource(Res.string.vehicles_all) else groups.first { it.id == id }.name
+                }) { group = it }
+                if (selected != -1) WindowPane(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
+                    Head(stringResource(Res.string.upgrade_rules), Glyph.Replace)
+                    UpgradeRules(runner, v, kind, selected)
+                }
+            }
+            runner.game?.world?.let { FleetTable(runner, it.roster, kind, selected, settings, onOpen) }
+        } else if (kind == ShowVehicle.ALL || groups.isEmpty()) {
             WindowPane(Modifier.fillMaxWidth(), content = list)
         } else {
             WindowPanes(first = {
@@ -1109,7 +1129,7 @@ internal fun <T> List<T>.steady(): List<T> = ArrayList<T>(size).also { out -> fo
  * to a rival's home town. The player's own company can be renamed at the top.
  */
 @Composable
-fun CompaniesWindow(runner: com.rm.interchange.server.GameThread, world: World, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onInsignia: () -> Unit, onClose: () -> Unit) {
+fun CompaniesWindow(runner: com.rm.interchange.server.GameThread, world: World, settings: Settings, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onInsignia: () -> Unit, onClose: () -> Unit) {
     val me = LocalCompany.current
     val stays = LocalFrame.current != null
     val c = LocalColors.current
@@ -1124,6 +1144,7 @@ fun CompaniesWindow(runner: com.rm.interchange.server.GameThread, world: World, 
             kotlinx.coroutines.delay(1_000)
         }
     }
+    if (stays) return CompanyTable(world, rows, settings, onGo, send, onInsignia, onClose)
     Window(stringResource(Res.string.companies), onClose, Glyph.Briefcase) {
         world.companies.getOrNull(me)?.takeIf { !it.gone }?.let { own -> RenameCompany(world, own, send) }
         val mine = world.companies.getOrNull(me)?.money ?: 0L
@@ -1180,6 +1201,80 @@ fun CompaniesWindow(runner: com.rm.interchange.server.GameThread, world: World, 
             )
         }
     }
+}
+
+/** The companies as a table on desktop, with what can be bought at the end of its line. */
+@Composable
+private fun CompanyTable(world: World, rows: List<CompanyRow>, settings: Settings, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onInsignia: () -> Unit, onClose: () -> Unit) {
+    val me = LocalCompany.current
+    val c = LocalColors.current
+    val mine = world.companies.getOrNull(me)?.money ?: 0L
+    val styles = stringArrayResource(Res.array.company_styles)
+    val yours = stringResource(Res.string.your_company)
+    // The takeover asked for once, by company.
+    var sure by remember { mutableIntStateOf(-1) }
+    val columns = listOfNotNull<TableColumn<CompanyRow>>(
+        TableColumn("name", stringResource(Res.string.column_name), 150.dp, 2f, value = { it.company.name.lowercase() }) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Badge(Glyph.Home, if (it.company.gone) null else com.rm.interchange.map.companyColour(it.company.id), it.company.insignia, 24.dp)
+                Cell(it.company.name, if (it.company.gone) c.textDim else c.text)
+            }
+        },
+        TableColumn("based", stringResource(Res.string.column_based), 110.dp, 2f, value = { r -> if (r.company.id == me) "" else r.home?.name?.lowercase() }) { r ->
+            val home = r.home
+            Cell(
+                when {
+                    r.company.gone -> stringResource(Res.string.company_gone)
+                    r.forSale -> stringResource(Res.string.company_for_sale)
+                    r.company.id == me -> yours
+                    home != null -> listOf(home.name, styles.getOrElse(r.style) { "" }).filter { it.isNotEmpty() }.joinToString(", ")
+                    else -> ""
+                }, c.textDim,
+            )
+        },
+        TableColumn("value", stringResource(Res.string.stat_value), 92.dp, 1f, end = true, value = { r -> r.worth.takeIf { !r.company.gone } }) { if (!it.company.gone) MoneyCell(it.worth) },
+        TableColumn("money", stringResource(Res.string.stat_money), 92.dp, 1f, end = true, value = { r -> r.company.money.takeIf { !r.company.gone } }) { if (!it.company.gone) MoneyCell(it.company.money) },
+        TableColumn("vehicles", stringResource(Res.string.stat_vehicles), 62.dp, end = true, value = { it.vehicles }) { if (!it.company.gone) Cell(Numbers.grouped(it.vehicles.toLong()), end = true) },
+        TableColumn("stations", stringResource(Res.string.stat_stations), 62.dp, end = true, value = { it.stations }) { if (!it.company.gone) Cell(Numbers.grouped(it.stations.toLong()), end = true) },
+        // Only with something to buy.
+        if (rows.none { it.forSale || it.takeover && it.company.id != me }) null
+        else TableColumn("price", "", 130.dp, end = true, value = { r -> if (r.takeover && r.company.id != me) r.takeoverPrice else if (r.forSale) r.salePrice else null }) { r ->
+            val id = r.company.id
+            val takeover = id != me && r.takeover
+            val price = if (takeover) r.takeoverPrice else r.salePrice
+            if (takeover || r.forSale) SmallButton(stringResource(if (sure == id) Res.string.buy_company_sure_for else Res.string.buy_for, money(price)), strong = r.forSale || sure == id, enabled = mine >= price) {
+                if (takeover && sure != id) sure = id
+                else {
+                    send(com.rm.interchange.sim.Command.BuyCompany(me, id))
+                    sure = -1
+                }
+            }
+        },
+    )
+    Window(stringResource(Res.string.companies), onClose, Glyph.Briefcase, maxWidth = 860.dp, share = TABLE_SHARE, scrollable = false) {
+        Column(verticalArrangement = Arrangement.spacedBy(KitSpace.Gap)) {
+            world.companies.getOrNull(me)?.takeIf { !it.gone }?.let { own ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) { RenameCompany(world, own, send) }
+                    ActionButton(stringResource(Res.string.insignia), onClick = onInsignia)
+                }
+            }
+            DataTable(columns, rows, { it.company.id }, settings.sorts["Companies"] ?: TableSort("value", down = true), { settings.sortBy("Companies", it) }, enabled = { it.home != null }) { r ->
+                r.home?.let { onGo(it.x + 0.5f, it.y + 0.5f) }
+            }
+        }
+    }
+}
+
+/** A button that fits in a table's row. */
+@Composable
+private fun SmallButton(text: String, strong: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val c = LocalColors.current
+    Box(
+        Modifier.heightIn(min = 26.dp).clip(RoundedCornerShape(6.dp)).background(if (enabled && strong) c.accent else c.button)
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = if (!enabled) c.textDim else if (strong) c.onAccent else c.text, style = KitType.Cell, maxLines = 1) }
 }
 
 /** A field with the company's name and a button that renames it, if the name is new and no other company has it. */
@@ -1364,12 +1459,19 @@ fun SubsidiesWindow(world: World, onGo: (Float, Float) -> Unit, onClose: () -> U
 
 /** Every industry open on the map, under a head and a picture for each kind, by name, with what it made last month; a tap goes to it. */
 @Composable
-fun IndustriesWindow(world: World, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onClose: () -> Unit) {
+fun IndustriesWindow(world: World, settings: Settings, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onClose: () -> Unit) {
     val me = LocalCompany.current
     val stays = LocalFrame.current != null
     val lang = languageCode()
     var funding by remember { mutableStateOf(false) }
-    Window(stringResource(Res.string.industries), onClose, Glyph.Factory) {
+    Window(stringResource(Res.string.industries), onClose, Glyph.Factory, maxWidth = if (stays && !funding) 680.dp else WINDOW_WIDTH, scrollable = !stays || funding) {
+        if (stays && !funding) {
+            Column(verticalArrangement = Arrangement.spacedBy(KitSpace.Gap)) {
+                ActionButton(stringResource(Res.string.fund_industry)) { funding = true }
+                IndustryTable(world, settings, onGo)
+            }
+            return@Window
+        }
         BigButton(stringResource(Res.string.fund_industry), primary = !funding, glyph = Glyph.Plus) { funding = !funding }
         if (funding) {
             // What can be built this year, and what it costs now.
@@ -1402,4 +1504,56 @@ fun IndustriesWindow(world: World, onGo: (Float, Float) -> Unit, send: (com.rm.i
             }
         }
     }
+}
+
+/** An industry in the desktop's list, with what it's sorted by. */
+private class IndustryRow(val id: Int, val name: String, val kind: String, val made: List<Pair<Int, Int>>, val carried: Int?, val x: Int, val y: Int) {
+    val listName = ListName(name)
+    val total = made.sumOf { it.second }
+}
+
+/** The industries open on the map. A second of a kind by the same town is numbered. */
+private fun industryRows(world: World, lang: String): List<IndustryRow> {
+    val seen = HashMap<Pair<Int, Int>, Int>()
+    val out = ArrayList<IndustryRow>()
+    for (ind in world.industries.steady().sortedBy { it.id }) {
+        val n = (seen[ind.kind to ind.town] ?: 0) + 1
+        seen[ind.kind to ind.town] = n
+        if (ind.closed) continue
+        val kind = world.roster.industries[ind.kind]
+        val made = (0 until com.rm.interchange.sim.Cargo.MAX).filter { kind.outputs and (1 shl it) != 0 }.map { it to ind.madeLastMonth[it] }
+        val total = made.sumOf { it.second }
+        val moved = made.sumOf { ind.movedLastMonth[it.first] }
+        out += IndustryRow(ind.id, industryName(world, ind, lang, n), kind.name(lang), made, if (total > 0) (moved * 100L / total).toInt().coerceAtMost(100) else null, ind.x, ind.y)
+    }
+    return out
+}
+
+/** Every industry open on the map as a table, with what it made last month and how much of that was carried off. */
+@Composable
+private fun IndustryTable(world: World, settings: Settings, onGo: (Float, Float) -> Unit) {
+    val c = LocalColors.current
+    val lang = languageCode()
+    val rows by produceState(industryRows(world, lang), world, lang) {
+        while (true) {
+            kotlinx.coroutines.delay(1_000)
+            value = industryRows(world, lang)
+        }
+    }
+    val columns = listOf<TableColumn<IndustryRow>>(
+        TableColumn("name", stringResource(Res.string.column_name), 160.dp, 2f, value = { it.listName }) { Cell(it.name) },
+        TableColumn("kind", stringResource(Res.string.column_kind), 100.dp, 1f, value = { it.kind.lowercase() }) { Cell(it.kind, c.textDim) },
+        TableColumn("made", stringResource(Res.string.column_made), 130.dp, 1f, end = true, value = { r -> r.total.takeIf { r.made.isNotEmpty() } }) { r ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                for ((cargo, n) in r.made) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CargoSwatch(cargo)
+                    Cell(Numbers.grouped(n.toLong()))
+                }
+            }
+        },
+        TableColumn("carried", stringResource(Res.string.column_carried), 70.dp, end = true, value = { it.carried }) { r ->
+            r.carried?.let { Cell(stringResource(Res.string.percent, it), end = true) }
+        },
+    )
+    DataTable(columns, rows, { it.id }, settings.sorts["Industries"] ?: TableSort("name"), { settings.sortBy("Industries", it) }) { onGo(it.x + 1f, it.y + 1f) }
 }

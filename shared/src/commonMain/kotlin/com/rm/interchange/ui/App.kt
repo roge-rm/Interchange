@@ -224,7 +224,7 @@ fun App() {
     }
     InLanguage(settings.language) {
         SideEffect { Palette.safe = settings.safeColours }
-        CompositionLocalProvider(LocalColors provides if (settings.safeColours) SafeColors else DarkColors) { Root(settings) }
+        CompositionLocalProvider(LocalColors provides if (settings.safeColours) SafeColors else DarkColors) { InterfaceSize(settings.interfaceSize) { Root(settings) } }
     }
 }
 
@@ -941,7 +941,7 @@ private fun Root(settings: Settings) {
             Win.Map -> cards.value?.let { OverviewPane(it, close) }
             Win.Overlays -> OverlaysWindow(settings, close)
             Win.Finances -> runner?.let { r -> FinanceWindow(r, close) }
-            Win.Vehicles -> runner?.let { r -> VehiclesWindow(r, { vehicle ->
+            Win.Vehicles -> runner?.let { r -> VehiclesWindow(r, settings, { vehicle ->
                 val copying = copyPick.value
                 if (copying == null) {
                     showVehicle.value = vehicle
@@ -958,10 +958,10 @@ private fun Root(settings: Settings) {
             Win.Industries -> runner?.game?.world?.let { w ->
                 // The map's sheets, for the pictures of each kind.
                 CompositionLocalProvider(LocalSheets provides sheets) {
-                    IndustriesWindow(w, go, { runner?.request(it) }, close)
+                    IndustriesWindow(w, settings, go, { runner?.request(it) }, close)
                 }
             }
-            Win.Companies -> runner?.let { r -> r.game?.world?.let { w -> CompaniesWindow(r, w, go, { r.request(it) }, { windows.open(Win.Insignia) }, close) } }
+            Win.Companies -> runner?.let { r -> r.game?.world?.let { w -> CompaniesWindow(r, w, settings, go, { r.request(it) }, { windows.open(Win.Insignia) }, close) } }
             Win.Insignia -> runner?.game?.world?.let { w ->
                 val own = w.companies.getOrNull(LocalCompany.current)?.takeIf { !it.gone }
                 if (own != null) InsigniaWindow(own, { runner?.request(it) }) { windows.back(pane, Win.Companies) }
@@ -1661,7 +1661,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         val areaBad = areaPlan?.let { a ->
             tool == Tool.Lower || tool == Tool.ClearTrees || (tool == Tool.PlaceIndustry && !world.industryFitsAt(industryKind, a[0], a[1], industryTurn))
         } ?: false
-        MapView(
+        AtMapSize { MapView(
             world, sheets, view, { runner.view }, input, { moving(runner) }, Modifier.fillMaxSize().letsGoOfText().semantics { contentDescription = mapDescription },
             overlay = drawLit(world, view, worldView.value, riskView.value, showPriority, settings.risk, plan?.let { p -> { painter -> drawTrackPlan(world, painter, p) } }
                 ?: (stationPlan ?: stationHeld?.first)?.let { p -> { painter -> drawStationPlan(world, painter, p) } }
@@ -1703,7 +1703,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     }
                 }
             },
-        )
+        ) }
         HoverTip(world, view, hover, mapSize, Modifier.matchParentSize())
 
         // Keep the buttons and readings on separate lines when one row would crowd them.

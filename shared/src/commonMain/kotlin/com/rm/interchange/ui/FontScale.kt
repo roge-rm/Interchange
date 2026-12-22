@@ -32,6 +32,6 @@ fun CapFontScale(max: Float = BARS_FONT_SCALE, content: @Composable () -> Unit) 
 @Composable
 fun rememberCappedMeasurer(max: Float = MAP_FONT_SCALE): TextMeasurer {
     var measurer: TextMeasurer? = null
-    CapFontScale(max) { measurer = rememberTextMeasurer() }
+    AtMapSize { CapFontScale(max) { measurer = rememberTextMeasurer() } }
     return measurer!!
 }
