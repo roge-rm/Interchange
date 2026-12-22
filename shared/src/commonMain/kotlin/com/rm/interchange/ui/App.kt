@@ -838,7 +838,7 @@ private fun Root(settings: Settings) {
                     play({
                         val roster = Roster.build(listOf(Packs.BASE) + chosen)
                         InstalledPacks.prepare(roster)
-                        if (editor) World.newEditor(ng, roster) else World(ng, roster)
+                        if (editor) World.newEditor(ng, roster) else World(ng.inSpring(), roster)
                     }, editor = editor)
                 },
                 // Back to the game it was opened from, if there is one, or to the scenarios it came from.

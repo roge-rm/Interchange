@@ -189,7 +189,7 @@ class FutureIndustryTest {
         repeat(3_000) { w.step() }
         val mill = place(w, "steel_mill", 2, 2)
         mill.closing = 4
-        assertEquals(76, Save.VERSION)
+        assertEquals(77, Save.VERSION)
         val again = Save.read(Save.write(w))
         assertEquals(4, again.industries[mill.id].closing)
         assertEquals(w.checksum(), again.checksum())

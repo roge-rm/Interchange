@@ -209,11 +209,16 @@ private fun World.deadline(dice: Rng) = startYear + 10 + dice.below(11)
 private fun World.workDeadline(dice: Rng): Int {
     val work = 11 + dice.below(11)
     val dl = settings.dayLength
-    return startYear + maxOf(1, (work + dl / 2) / dl) - 1
+    // To the nearest year's end from the day the game begins.
+    val days = settings.startDay * dl + work * 365
+    return startYear + maxOf(1, (days + dl * 365 / 2) / (dl * 365)) - 1
 }
 
-/** Work years from the start to the end of [deadline]. */
-private fun World.workYears(deadline: Int) = (deadline + 1 - startYear).toLong() * settings.dayLength
+/** Work years from the day the game begins to the end of [deadline], to the nearest. */
+private fun World.workYears(deadline: Int): Long {
+    val dl = settings.dayLength
+    return ((deadline + 1 - startYear).toLong() * dl * 365 - settings.startDay * dl + 182) / 365
+}
 
 private fun roundTo(v: Long, step: Long) = (v + step / 2) / step * step
 

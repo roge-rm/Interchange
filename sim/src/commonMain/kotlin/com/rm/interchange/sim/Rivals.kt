@@ -371,7 +371,7 @@ private fun World.kindsFor(r: Rival): IntArray = when (r.style) {
 }
 
 /** Work days so far this calendar year. */
-internal fun World.workedThisYear(): Long = Calendar.dayOfYear(startYear, day).toLong() * settings.dayLength
+internal fun World.workedThisYear(): Long = daysThisYear.toLong() * settings.dayLength
 
 /** Work days into the calendar year before this year's books are a fair guide to a route's pay. */
 internal const val FEW_MONTHS = 90
@@ -642,7 +642,7 @@ internal fun onRoute(v: Carrier, route: RivalRoute): Boolean {
  * level's most.
  */
 internal fun World.maxRoutes(c: Company): Int {
-    val years = workDay / 365
+    val years = workedDays / 365
     val spare = ((c.money - c.loan) / maxLoan()).toInt().coerceIn(0, MAX_ROUTES)
     return when (settings.rivalLevel) {
         RivalLevel.EASY -> (1 + years / 3 + spare / 2).coerceAtMost(EASY_ROUTES)
@@ -730,7 +730,7 @@ private fun World.townWork(r: Rival, c: Company) {
  * of it has gone by, so a long day length doesn't judge by a year ten work years old, else by last year's.
  */
 private fun World.profitAWorkYear(c: Company): Long {
-    val worked = Calendar.dayOfYear(startYear, day).toLong() * settings.dayLength
+    val worked = workedThisYear()
     return if (worked >= 365 && settings.dayLength > 1) made(c.thisYear) * 365 / worked else made(c.lastYear) / settings.dayLength
 }
 

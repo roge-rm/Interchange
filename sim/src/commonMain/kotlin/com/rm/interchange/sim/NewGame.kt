@@ -67,7 +67,15 @@ data class NewGame(
     val energy: Boolean = true,
     /** Future transport: maglev guideway and trains from [MAGLEV_FROM], by [Maglev], hyperloop tube and pods from [HYPERLOOP_FROM], by [Hyperloop], and autonomous trucks and drones, by [Drones]. */
     val future: Boolean = true,
+    /**
+     * The day the game begins on, counted from 1 January of [startYear]: [Calendar.spring] in games made with
+     * [inSpring], 0 in scenarios and games from before this.
+     */
+    val startDay: Int = 0,
 ) {
+    /** These settings, beginning on 1 April. */
+    fun inSpring() = copy(startDay = Calendar.spring(startYear))
+
     companion object {
         val DAY_LENGTHS = intArrayOf(1, 2, 4, 6, 10, 16)
         const val MOST_RIVALS = 7

@@ -15,7 +15,7 @@ import com.rm.interchange.sim.TownGrowth
  * REDUCED or NORMAL, REDUCED if not set), INTERCHANGE_STOCKPILES,
  * INTERCHANGE_CONTRACTS, INTERCHANGE_HANDLING, INTERCHANGE_ERA_COSTS and
  * INTERCHANGE_ENERGY and INTERCHANGE_FUTURE (on unless 0, false, off or no) come
- * from the env vars only.
+ * from the env vars only. It begins on 1 April.
  */
 fun newGameSettings(env: Map<String, String>, chosen: Map<String, String> = emptyMap()): NewGame {
     for (key in chosen.keys) require(key in KEYS) { "no setting called \"$key\"" }
@@ -52,7 +52,7 @@ fun newGameSettings(env: Map<String, String>, chosen: Map<String, String> = empt
         eraCosts = on("INTERCHANGE_ERA_COSTS"),
         energy = on("INTERCHANGE_ENERGY"),
         future = on("INTERCHANGE_FUTURE"),
-    )
+    ).inSpring()
 }
 
 private fun region(name: String) = Region.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }

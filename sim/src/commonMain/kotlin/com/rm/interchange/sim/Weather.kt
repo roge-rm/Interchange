@@ -156,9 +156,9 @@ fun World.mud(i: Int): Int {
     }
 }
 
-/** Starts the weather off on a new map, a couple of months before the first day, so it opens with the season's snow and ice. */
+/** Starts the weather off on a new map from the middle of October before the first day, so it opens with what snow and ice the winter has left. */
 internal fun World.startWeather() {
-    for (d in -WARM_UP_DAYS until 0) weatherDay(d)
+    for (d in -WARM_UP_DAYS until settings.startDay) weatherDay(d)
 }
 
 /** The weather's day: the air, the fronts moved on and new ones, then every tile across the cores. */

@@ -1060,7 +1060,7 @@ internal fun World.growRail(c: Company, route: RivalRoute, payback: Int, ranLast
     val waiting = if (route.freight) a.waiting(route.cargo) else maxOf(a.waiting(route.cargo), b.waiting(route.cargo))
     if (waiting < capacity) return
     // What each train made in a work year: last year's, or this year's once it's a few months of work in.
-    val inYear = Calendar.dayOfYear(startYear, day)
+    val inYear = daysThisYear
     val each = if (on.all { ranLastYear(it.built) }) on.sumOf { it.profitLastYear } / on.size
     else if (workedThisYear() >= FEW_MONTHS) on.sumOf { it.profitThisYear } * 365 / inYear / on.size else return
     val perWork = each / settings.dayLength

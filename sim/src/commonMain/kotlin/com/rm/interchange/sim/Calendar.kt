@@ -49,6 +49,9 @@ object Calendar {
         return (z - civilToDays((daysToCivil(z) / 10000).toInt(), 1, 1)).toInt()
     }
 
+    /** The game day of 1 April of [startYear]: 90, or 91 in a leap year. */
+    fun spring(startYear: Int): Int = (civilToDays(startYear, 4, 1) - civilToDays(startYear, 1, 1)).toInt()
+
     /** Whether game day [day] is the first of January. */
     fun newYear(startYear: Int, day: Int) = civil(startYear, day) % 10000 == 101L
 

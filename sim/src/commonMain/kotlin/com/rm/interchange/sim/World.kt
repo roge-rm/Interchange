@@ -253,8 +253,8 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
     /** The seed folded into an int, for per-tile dice that don't draw from [rng]. */
     internal val seedBits = (settings.seed xor (settings.seed ushr 32)).toInt()
 
-    /** Ticks since the game began. */
-    var tick = 0L
+    /** Ticks since 1 January of [startYear]; a game that begins later in the year starts part way, by [NewGame.startDay]. */
+    var tick = settings.startDay.toLong() * dayTicks
         internal set
 
     val day get() = (tick / dayTicks).toInt()
@@ -264,6 +264,12 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
 
     /** Work days so far, each [Calendar.TICKS_PER_DAY] ticks: what vehicles, cargo and running costs go by. */
     val workDay get() = (tick / Calendar.TICKS_PER_DAY).toInt()
+
+    /** Work days since the game began, the same as [workDay] in one begun on 1 January. */
+    val workedDays get() = workDay - settings.startDay * settings.dayLength
+
+    /** Days of this calendar year the game has run: since 1 January, or since the day it began in its first year. */
+    val daysThisYear get() = minOf(Calendar.dayOfYear(startYear, day), day - settings.startDay)
 
     /**
      * How many times each [CHUNK] by [CHUNK] block of tiles has changed, so the
@@ -286,7 +292,7 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
             giveInsignia(companies[0])
             startRivals(settings.rivals)
             makeGoals()
-            // A game started on 1 January of a shock year hears of it here, as the year's turn only comes after day 0.
+            // A game started in a shock year hears of it here, as the year's turn only comes later.
             fuelShockNews()
         }
     }
@@ -542,6 +548,8 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
         mix(tick)
         mix(rng.state)
         mix(settings.startYear.toLong())
+        // Only where it's set, so an older game keeps its checksum.
+        if (settings.startDay != 0) mix(1000L + settings.startDay)
         mix(if (editor) 1L else 0L)
         scenario?.let { s ->
             for (ch in s.title) mix(ch.code.toLong())

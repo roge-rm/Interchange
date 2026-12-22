@@ -16,7 +16,7 @@ package com.rm.interchange.sim
  */
 object Save {
     private val MAGIC = "ICHG".encodeToByteArray()
-    const val VERSION = 76
+    const val VERSION = 77
 
     /** A vehicle's [built] day as saved by [version]: work days from 36, calendar days before. */
     private fun World.builtOut(built: Int, version: Int) = if (version >= 36) built else built / settings.dayLength
@@ -41,6 +41,7 @@ object Save {
             if (version >= 71) w.bool(g.eraCosts)
             if (version >= 72) w.bool(g.energy)
             if (version >= 73) w.bool(g.future)
+            if (version >= 77) w.int(g.startDay)
             w.uvar(roster.packs.size.toLong())
             for (p in roster.packs) { w.string(p.id); w.int(p.version); w.long(p.hash) }
             w.uvar(roster.engines.size.toLong())
@@ -1083,6 +1084,8 @@ object Save {
             energy = version >= 72 && r.bool(),
             // And without future transport.
             future = version >= 73 && r.bool(),
+            // And began on 1 January.
+            startDay = if (version >= 77) r.int().coerceIn(0, 366) else 0,
         )
         if (settings.width !in 16..4096 || settings.height !in 16..4096) throw BadData("map size out of range")
         return settings

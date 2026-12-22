@@ -125,7 +125,7 @@ class VehicleGroupTest {
 
     @Test
     fun olderSavesLeaveGroupsEmpty() {
-        assertEquals(76, Save.VERSION)
+        assertEquals(77, Save.VERSION)
         for (kind in kinds) {
             val f = fleet(kind)
             f.create()
