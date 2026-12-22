@@ -567,7 +567,7 @@ fun TogglePill(text: String, on: Boolean, modifier: Modifier = Modifier, onChang
         contentAlignment = Alignment.Center,
     ) {
         // In the corner, so the words keep their room.
-        if (on) GlyphIcon(Glyph.Tick, c.text, Modifier.align(Alignment.CenterEnd).size(12.dp))
+        if (on) GlyphIcon(Glyph.Tick, c.text, Modifier.align(Alignment.TopEnd).size(10.dp))
         Text(text, color = c.text, style = KitType.Body, textAlign = TextAlign.Center, maxLines = 2)
     }
 }

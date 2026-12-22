@@ -360,8 +360,6 @@
     <string name="book_sold">Véhicules vendus</string>
     <string name="book_total">Bénéfice</string>
     <string name="money_graph">Argent, deux dernières années</string>
-    <string name="inflation">Inflation</string>
-    <string name="collisions">Collisions</string>
     <string name="day_length">Durée du jour</string>
     <string name="rivals">Concurrents</string>
     <string name="companies">Compagnies</string>
@@ -385,7 +383,6 @@
         <item>Or</item>
     </string-array>
     <string name="subsidies">Subventions</string>
-    <string name="shared_track">Voies partagées</string>
     <string name="rival_level">Difficulté des rivaux</string>
     <string-array name="rival_levels"><item>Facile</item><item>Normale</item><item>Difficile</item></string-array>
     <string name="news_you_were_bought">%1$s a racheté votre compagnie</string>
@@ -907,9 +904,7 @@
     <string name="head_made">Produit le mois dernier</string>
     <string name="head_takes">Accepte</string>
     <string name="brought_label">Reçu le mois dernier</string>
-    <string name="stockpiles">Stocks</string>
     <string name="contracts">Contrats</string>
-    <string name="era_costs">Coûts d'époque</string>
     <string name="prices">Prix</string>
     <string name="price_labour">Main-d'œuvre</string>
     <string name="price_steel">Acier</string>
@@ -946,7 +941,6 @@
     <string name="recipe_label">Recette</string>
     <string name="recipe_line">%1$s donne %2$s</string>
     <string name="rate_label">Rythme de travail</string>
-    <string name="handling">Manutention</string>
     <string name="book_handling">Frais de manutention</string>
     <string name="book_handling_in">Recettes de manutention</string>
     <string name="head_handling">Manutention par jour</string>
@@ -1127,6 +1121,26 @@
         <item quantity="other">Reprendre les ordres du dernier vendu (%1$d arrêts)</item>
     </plurals>
     <string name="automation">Automatisation</string>
+    <string-array name="presets"><item>Détente</item><item>Standard</item><item>Complète</item><item>Personnalisée</item></string-array>
+    <string name="advanced">Options avancées</string>
+    <string name="unfold">Ouvrir</string>
+    <string name="fold">Replier</string>
+    <string name="rule_inflation">Prix en hausse chaque année</string>
+    <string name="rule_era_costs">Coûts selon l'époque</string>
+    <string name="rule_weather">Météo, neige et glace</string>
+    <string name="rule_collisions">Collisions de trains</string>
+    <string name="rule_sharing">Trains sur les voies des autres</string>
+    <string name="rule_stockpiles">Stocks dans les industries</string>
+    <string name="rule_contracts">Contrats de livraison</string>
+    <string name="rule_handling">Temps et matériel de chargement</string>
+    <string name="rule_energy">Autonomie batterie et hydrogène</string>
+    <string name="rule_future">Maglev, hyperloop et drones</string>
+    <string name="first_route_between">De %1$s à %2$s</string>
+    <string name="first_route_vehicles">%1$d × %2$s</string>
+    <string name="first_route_carrying">%1$s, %2$s</string>
+    <string name="first_route_profit">Rapporte environ %1$s par an</string>
+    <string name="first_route_cost">Coûte environ %1$s</string>
+    <string name="first_route_show">Voir</string>
     <string name="first_route">Première ligne</string>
     <string name="first_route_progress">Première ligne %1$d/%2$d</string>
     <string name="first_route_stations">Construire deux gares</string>
@@ -1153,7 +1167,6 @@
     <string name="news_ran_flat">%1$s est à court de charge et avance au ralenti</string>
     <string name="guideway">Voie maglev</string>
     <string name="depot_maglev">Dépôt maglev</string>
-    <string name="future">Futur</string>
     <string name="traction_autonomous">Autonome</string>
     <string name="grounded_wind">Cloué au sol, vent</string>
     <string name="grounded_snow">Cloué au sol, neige</string>
@@ -1162,7 +1175,6 @@
     <string name="bore">Tunnel foré</string>
     <string name="depot_tube">Dépôt hyperloop</string>
     <string name="traction_hyperloop">Hyperloop</string>
-    <string name="energy">Énergie</string>
     <string name="column_name">Nom</string>
     <string name="column_kind">Type</string>
     <string name="column_status">État</string>

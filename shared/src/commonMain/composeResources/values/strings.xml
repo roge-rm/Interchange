@@ -377,8 +377,6 @@
     <string name="book_sold">Vehicles sold</string>
     <string name="book_total">Profit</string>
     <string name="money_graph">Money, last two years</string>
-    <string name="inflation">Inflation</string>
-    <string name="collisions">Collisions</string>
     <string name="day_length">Day length</string>
     <string name="rivals">Rivals</string>
     <string name="companies">Companies</string>
@@ -402,7 +400,6 @@
         <item>Gold</item>
     </string-array>
     <string name="subsidies">Subsidies</string>
-    <string name="shared_track">Shared track</string>
     <string name="rival_level">Rival difficulty</string>
     <string-array name="rival_levels"><item>Easy</item><item>Normal</item><item>Hard</item></string-array>
     <string name="news_you_were_bought">%1$s has bought your company</string>
@@ -924,9 +921,7 @@
     <string name="head_made">Made last month</string>
     <string name="head_takes">Takes</string>
     <string name="brought_label">Brought last month</string>
-    <string name="stockpiles">Stockpiles</string>
     <string name="contracts">Contracts</string>
-    <string name="era_costs">Era costs</string>
     <string name="prices">Prices</string>
     <string name="price_labour">Labour</string>
     <string name="price_steel">Steel</string>
@@ -963,7 +958,6 @@
     <string name="recipe_label">Recipe</string>
     <string name="recipe_line">%1$s to %2$s</string>
     <string name="rate_label">Work rate</string>
-    <string name="handling">Handling</string>
     <string name="book_handling">Handling charges</string>
     <string name="book_handling_in">Handling income</string>
     <string name="head_handling">Handling a day</string>
@@ -1144,6 +1138,26 @@
         <item quantity="other">Use orders of the last one sold (%1$d stops)</item>
     </plurals>
     <string name="automation">Automation</string>
+    <string-array name="presets"><item>Relaxed</item><item>Standard</item><item>Everything</item><item>Custom</item></string-array>
+    <string name="advanced">Advanced</string>
+    <string name="unfold">Open</string>
+    <string name="fold">Fold</string>
+    <string name="rule_inflation">Prices rise each year</string>
+    <string name="rule_era_costs">Costs change by era</string>
+    <string name="rule_weather">Weather, snow and ice</string>
+    <string name="rule_collisions">Train collisions</string>
+    <string name="rule_sharing">Trains on others' track</string>
+    <string name="rule_stockpiles">Industries store cargo</string>
+    <string name="rule_contracts">Delivery contracts</string>
+    <string name="rule_handling">Loading times and equipment</string>
+    <string name="rule_energy">Battery and hydrogen range</string>
+    <string name="rule_future">Maglev, hyperloop and drones</string>
+    <string name="first_route_between">%1$s to %2$s</string>
+    <string name="first_route_vehicles">%1$d × %2$s</string>
+    <string name="first_route_carrying">%1$s, %2$s</string>
+    <string name="first_route_profit">Makes about %1$s a year</string>
+    <string name="first_route_cost">Costs about %1$s</string>
+    <string name="first_route_show">Show</string>
     <string name="first_route">First route</string>
     <string name="first_route_progress">First route %1$d/%2$d</string>
     <string name="first_route_stations">Build two stations</string>
@@ -1170,7 +1184,6 @@
     <string name="news_ran_flat">%1$s ran out of charge and is crawling</string>
     <string name="guideway">Guideway</string>
     <string name="depot_maglev">Maglev depot</string>
-    <string name="future">Future</string>
     <string name="traction_autonomous">Autonomous</string>
     <string name="grounded_wind">Grounded, wind</string>
     <string name="grounded_snow">Grounded, snow</string>
@@ -1179,7 +1192,6 @@
     <string name="bore">Bore</string>
     <string name="depot_tube">Hyperloop depot</string>
     <string name="traction_hyperloop">Hyperloop</string>
-    <string name="energy">Energy</string>
     <string name="column_name">Name</string>
     <string name="column_kind">Kind</string>
     <string name="column_status">Status</string>

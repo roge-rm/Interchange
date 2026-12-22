@@ -188,26 +188,12 @@ fun NewGameScreen(packs: List<Pack>, onStart: (NewGame, List<Pack>) -> Unit, onB
     var trees by remember { mutableIntStateOf(2) }
     var towns by remember { mutableIntStateOf(2) }
     var industries by remember { mutableIntStateOf(2) }
-    var inflation by remember { mutableStateOf(true) }
-    var sharing by remember { mutableStateOf(true) }
-    var collisions by remember { mutableStateOf(true) }
-    var rivalLevel by remember { mutableIntStateOf(com.rm.interchange.sim.RivalLevel.NORMAL) }
-    var weather by remember { mutableStateOf(true) }
-    var dayLength by remember { mutableIntStateOf(10) }
-    var rivals by remember { mutableIntStateOf(2) }
-    var townGrowth by remember { mutableStateOf(com.rm.interchange.sim.TownGrowth.NORMAL) }
-    var goals by remember { mutableStateOf(com.rm.interchange.sim.GoalSet.NONE) }
-    var breakdowns by remember { mutableIntStateOf(com.rm.interchange.sim.Breakdowns.NEW_GAME) }
-    var stockpiles by remember { mutableStateOf(true) }
-    var contracts by remember { mutableStateOf(true) }
-    var eraCosts by remember { mutableStateOf(true) }
-    var handling by remember { mutableStateOf(true) }
-    var energy by remember { mutableStateOf(true) }
-    var future by remember { mutableStateOf(true) }
+    var rules by remember { mutableStateOf(if (editor) EDITOR_RULES else Preset.STANDARD.rules) }
+    var advanced by remember { mutableStateOf(false) }
     var off by remember { mutableStateOf(emptySet<String>()) }
-    val settings = NewGame(width, height, seed, year, region, sea, hills, trees, towns, industries, inflation, weather, dayLength, rivals, sharing, rivalLevel, townGrowth, goals, collisions, breakdowns = breakdowns, stockpiles = stockpiles, contracts = contracts && stockpiles, handling = handling, eraCosts = eraCosts, energy = energy, future = future)
-    // The map's the same whatever the goals and growth, so changing them doesn't make it again.
-    val land = settings.copy(townGrowth = com.rm.interchange.sim.TownGrowth.NORMAL, goals = com.rm.interchange.sim.GoalSet.NONE, breakdowns = com.rm.interchange.sim.Breakdowns.NORMAL)
+    val settings = rules.on(NewGame(width, height, seed, year, region, sea, hills, trees, towns, industries))
+    // The map's the same whatever the rules, so changing them doesn't make it again.
+    val land = NewGame(width, height, seed, year, region, sea, hills, trees, towns, industries)
     val chosen = packs.filter { it.id !in off }
     val clash = remember(chosen) {
         try {
@@ -294,51 +280,61 @@ fun NewGameScreen(packs: List<Pack>, onStart: (NewGame, List<Pack>) -> Unit, onB
         })
         val levels = stringArrayResource(Res.array.rival_levels)
         SideBySide(wide, {
-            StepSlider(stringResource(Res.string.rivals), (0..NewGame.MOST_RIVALS).toList(), rivals, { "$it" }) { rivals = it }
+            StepSlider(stringResource(Res.string.rivals), (0..NewGame.MOST_RIVALS).toList(), rules.rivals, { "$it" }) { rules = rules.copy(rivals = it) }
         }, {
-            if (rivals > 0) StepSlider(stringResource(Res.string.rival_level), (0..2).toList(), rivalLevel, { levels.getOrElse(it) { "" } }) { rivalLevel = it }
+            if (rules.rivals > 0) StepSlider(stringResource(Res.string.rival_level), (0..2).toList(), rules.rivalLevel, { levels.getOrElse(it) { "" } }) { rules = rules.copy(rivalLevel = it) }
         })
-        val growthNames = stringArrayResource(Res.array.town_growth_levels)
-        SideBySide(wide, {
-            StepSlider(stringResource(Res.string.day_length), NewGame.DAY_LENGTHS.toList(), dayLength, { stringResource(Res.string.day_length_value, it) }) { dayLength = it }
-        }, {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(Res.string.town_growth), color = c.text, style = KitType.Label)
-                FillChips(com.rm.interchange.sim.TownGrowth.entries, townGrowth, { g -> growthNames.getOrElse(g.ordinal) { g.name } }) { townGrowth = it }
-            }
-        })
-    }
-    val rules: @Composable (Boolean, Boolean) -> Unit = { wide, panel ->
         val goalNames = stringArrayResource(Res.array.goal_sets)
-        val breakdownNames = stringArrayResource(Res.array.breakdown_levels)
-        SideBySide(panel, {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(Res.string.goals), color = c.text, style = KitType.Label)
-                val sets = com.rm.interchange.sim.GoalSet.entries
-                val rows = if (wide) listOf(sets) else listOf(listOf(sets.first(), sets.last()), sets.subList(1, sets.size - 1))
-                for (row in rows) FillChips(row, goals, { g -> goalNames.getOrElse(g.ordinal) { g.name } }) { goals = it }
-            }
-        }, {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(Res.string.breakdowns_setting), color = c.text, style = KitType.Label)
-                FillChips((0..2).toList(), breakdowns, { breakdownNames.getOrElse(it) { "$it" } }) { breakdowns = it }
-            }
-        })
-        val toggles = listOf<@Composable (Modifier) -> Unit>(
-            { m -> TogglePill(stringResource(Res.string.inflation), inflation, m) { inflation = it } },
-            { m -> TogglePill(stringResource(Res.string.weather), weather, m) { weather = it } },
-            { m -> TogglePill(stringResource(Res.string.shared_track), sharing, m) { sharing = it } },
-            { m -> TogglePill(stringResource(Res.string.collisions), collisions, m) { collisions = it } },
-            { m -> TogglePill(stringResource(Res.string.stockpiles), stockpiles, m) { stockpiles = it } },
-            { m -> TogglePill(stringResource(Res.string.contracts), contracts && stockpiles, m) { contracts = it } },
-            { m -> TogglePill(stringResource(Res.string.era_costs), eraCosts, m) { eraCosts = it } },
-            { m -> TogglePill(stringResource(Res.string.handling), handling, m) { handling = it } },
-            { m -> TogglePill(stringResource(Res.string.energy), energy, m) { energy = it } },
-            { m -> TogglePill(stringResource(Res.string.future), future, m) { future = it } },
-        )
-        for (row in toggles.chunked(if (panel) 5 else if (wide) 4 else 2)) {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (t in row) t(Modifier.weight(1f).fillMaxHeight())
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(Res.string.goals), color = c.text, style = KitType.Label)
+            FillChips(com.rm.interchange.sim.GoalSet.entries, rules.goals, { g -> goalNames.getOrElse(g.ordinal) { g.name } }) { rules = rules.copy(goals = it) }
+        }
+    }
+    val presetNames = stringArrayResource(Res.array.presets)
+    val presets: @Composable () -> Unit = {
+        if (!editor) {
+            // Custom is only there while it's what's chosen.
+            val now = Preset.of(rules)
+            FillChips(if (now == null) Preset.entries + null else Preset.entries, now, { p -> presetNames.getOrElse(p?.ordinal ?: Preset.entries.size) { "" } }) { if (it != null) rules = it.rules }
+        }
+    }
+    val more: @Composable (Boolean, Boolean) -> Unit = { wide, panel ->
+        FoldRow(stringResource(Res.string.advanced), advanced) { advanced = !advanced }
+        if (advanced) {
+            val growthNames = stringArrayResource(Res.array.town_growth_levels)
+            val breakdownNames = stringArrayResource(Res.array.breakdown_levels)
+            SideBySide(wide, {
+                StepSlider(stringResource(Res.string.day_length), NewGame.DAY_LENGTHS.toList(), rules.dayLength, { stringResource(Res.string.day_length_value, it) }) { rules = rules.copy(dayLength = it) }
+            }, {
+                SideBySide(wide, {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(Res.string.town_growth), color = c.text, style = KitType.Label)
+                        FillChips(com.rm.interchange.sim.TownGrowth.entries, rules.townGrowth, { g -> growthNames.getOrElse(g.ordinal) { g.name } }) { rules = rules.copy(townGrowth = it) }
+                    }
+                }, {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(Res.string.breakdowns_setting), color = c.text, style = KitType.Label)
+                        FillChips((0..2).toList(), rules.breakdowns, { breakdownNames.getOrElse(it) { "$it" } }) { rules = rules.copy(breakdowns = it) }
+                    }
+                }, verticalAlignment = Alignment.Top)
+            })
+            val toggles = listOf<@Composable (Modifier) -> Unit>(
+                { m -> TogglePill(stringResource(Res.string.rule_inflation), rules.inflation, m) { rules = rules.copy(inflation = it) } },
+                { m -> TogglePill(stringResource(Res.string.rule_era_costs), rules.eraCosts, m) { rules = rules.copy(eraCosts = it) } },
+                { m -> TogglePill(stringResource(Res.string.rule_weather), rules.weather, m) { rules = rules.copy(weather = it) } },
+                { m -> TogglePill(stringResource(Res.string.rule_collisions), rules.collisions, m) { rules = rules.copy(collisions = it) } },
+                { m -> TogglePill(stringResource(Res.string.rule_sharing), rules.sharing, m) { rules = rules.copy(sharing = it) } },
+                { m -> TogglePill(stringResource(Res.string.rule_stockpiles), rules.stockpiles, m) { rules = rules.copy(stockpiles = it) } },
+                // Contracts need stockpiles, so turning them on turns both on.
+                { m -> TogglePill(stringResource(Res.string.rule_contracts), rules.contracts && rules.stockpiles, m) { rules = rules.copy(contracts = it, stockpiles = it || rules.stockpiles) } },
+                { m -> TogglePill(stringResource(Res.string.rule_handling), rules.handling, m) { rules = rules.copy(handling = it) } },
+                { m -> TogglePill(stringResource(Res.string.rule_energy), rules.energy, m) { rules = rules.copy(energy = it) } },
+                { m -> TogglePill(stringResource(Res.string.rule_future), rules.future, m) { rules = rules.copy(future = it) } },
+            )
+            for (row in toggles.chunked(if (panel) 5 else 2)) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (t in row) t(Modifier.weight(1f).fillMaxHeight())
+                }
             }
         }
         if (packs.isNotEmpty()) {
@@ -361,7 +357,22 @@ fun NewGameScreen(packs: List<Pack>, onStart: (NewGame, List<Pack>) -> Unit, onB
             }
         }
     }
-    NewGameLayout(map, title, identity, shape, play, rules, footer)
+    NewGameLayout(map, title, identity, presets, shape, play, more, footer)
+}
+
+/** A heading that opens and folds away what's under it. */
+@Composable
+private fun FoldRow(title: String, open: Boolean, onClick: () -> Unit) {
+    val c = LocalColors.current
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(c.button)
+            .clickable(onClickLabel = stringResource(if (open) Res.string.fold else Res.string.unfold), role = Role.Button, onClick = onClick)
+            .heightIn(min = tapHeight).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, color = c.text, style = KitType.Label, modifier = Modifier.weight(1f))
+        GlyphIcon(if (open) Glyph.Up else Glyph.Down, c.text, Modifier.size(14.dp))
+    }
 }
 
 /** How wide the choices have to be for two to a row, and the widest they get above the map. */
@@ -407,7 +418,8 @@ private val TITLE_AND_SEED = 132.dp
  * it, spread over the height. About square:
  * a band across the top with the picture and, beside it, the title and
  * seed, the rest the full width below. Taller than it's wide: the picture
- * above the choices. [land] is what shapes the map and [play] the rest.
+ * above the choices. [presets] come first, [land] is what shapes the map, [play] what's
+ * changed most and [more] the rest, folded away.
  * The choices scroll if they must, and [footer] stays in view below.
  */
 @Composable
@@ -415,9 +427,10 @@ private fun NewGameLayout(
     map: @Composable (Modifier) -> Unit,
     title: @Composable () -> Unit,
     identity: @Composable () -> Unit,
+    presets: @Composable () -> Unit,
     land: @Composable (Boolean) -> Unit,
     play: @Composable (Boolean) -> Unit,
-    rules: @Composable (Boolean, Boolean) -> Unit,
+    more: @Composable (Boolean, Boolean) -> Unit,
     footer: @Composable (Dp?) -> Unit,
 ) {
     val c = LocalColors.current
@@ -429,10 +442,11 @@ private fun NewGameLayout(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = if (spread) maxHeight else 0.dp),
                 verticalArrangement = if (spread) SpreadEvenly(SPREAD_GAP) else Arrangement.spacedBy(12.dp),
             ) {
+                presets()
                 if (withIdentity) identity()
                 land(wide)
                 play(wide)
-                rules(wide, false)
+                more(wide, false)
             }
         }
     }
@@ -456,11 +470,12 @@ private fun NewGameLayout(
                         identity()
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        presets()
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { land(true) }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { play(true) }
                         }
-                        rules(true, true)
+                        more(true, true)
                     }
                 }
                 footer(previewWidth)
