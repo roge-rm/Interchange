@@ -1,8 +1,10 @@
 """Renders trees, platforms, the engine house and signals for tools/gen_tiles.py to pack.
 
-    blender -b --python tools/blender/render_scenery.py -- OUT_DIR [ONLY]
+    blender -b --python tools/blender/render_scenery.py -- OUT_DIR [ONLY] [--lights]
 
 ONLY, if given, renders just the files whose names start with it.
+
+--lights renders only what shines at night, as <name>_lights.png, for tools/gen_lights.py (lights.py).
 
 Files: tree_<kind>_<look>.png, station_<era>_<0 along u, 1 along v>.png and
 station_bare_<a>.png (no canopy), depot_<era>_<edge>.png, signal_<0 clear, 1 stop>.png, house_<kind>_<edge>.png (a town
@@ -52,6 +54,7 @@ import houses  # noqa: E402
 import autonomy  # noqa: E402
 import hyperloop  # noqa: E402
 import industries  # noqa: E402
+import lights  # noqa: E402
 import maglev  # noqa: E402
 import parts  # noqa: E402
 import rig  # noqa: E402
@@ -86,6 +89,7 @@ def shadow_catcher():
 
 
 ONLY = None
+LIGHTS = False
 
 
 def up_material():
@@ -122,6 +126,9 @@ def up_pass(out, name, model):
 
 def shot(out, name, build, samples=48, shadow=True, placed=True, heading=0, rise=1.0):
     if ONLY and not name.startswith(ONLY):
+        return
+    if LIGHTS:
+        lights.shot(out, name, build, placed, heading, rise)
         return
     shadow_name = name.replace(".png", "_shadow.png")
     up_name = name.replace(".png", "_up.png")
@@ -166,8 +173,10 @@ def shot(out, name, build, samples=48, shadow=True, placed=True, heading=0, rise
 
 
 def main():
-    global ONLY
+    global ONLY, LIGHTS
     args = sys.argv[sys.argv.index("--") + 1:]
+    LIGHTS = "--lights" in args
+    args = [a for a in args if a != "--lights"]
     out = Path(args[0])
     ONLY = args[1] if len(args) > 1 else None
     out.mkdir(parents=True, exist_ok=True)
