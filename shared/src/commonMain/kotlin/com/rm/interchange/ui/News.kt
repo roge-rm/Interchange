@@ -43,6 +43,7 @@ import com.rm.interchange.sim.crashFor
 import com.rm.interchange.sim.nearestTown
 import com.rm.interchange.sim.refId
 import com.rm.interchange.sim.refKind
+import com.rm.interchange.sim.vehicleOf
 import com.rm.interchange.sim.vehicleRef
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.pluralStringResource
@@ -59,7 +60,7 @@ private const val NEWS_MILLIS = 5000L
 @Composable
 internal fun NewsChip(world: World, view: WorldView?, clock: GameClock, cards: GameCards, windows: OpenWindows, modifier: Modifier) {
     val me = LocalCompany.current
-    val latest = view?.news?.lastOrNull { newsForMe(it, me) }
+    val latest = view?.news?.lastOrNull { newsForMe(world, it, me) }
     var shown by remember(world) { mutableStateOf<News?>(null) }
     var seen by remember(world) { mutableStateOf<News?>(null) }
     LaunchedEffect(latest) {
@@ -178,12 +179,17 @@ internal fun newsCompany(world: World, n: News): com.rm.interchange.sim.Company?
     else -> null
 }
 
-/** Whether news [n] has anything to say to company [me]: another company's weather warning and its own start don't. */
-internal fun newsForMe(n: News, me: Int): Boolean = when (n.kind) {
+/** Whether news [n] has anything to say to company [me]: its own start doesn't, nor does what happens to another company's vehicles and contracts. */
+internal fun newsForMe(world: World, n: News, me: Int): Boolean = when (n.kind) {
     News.WARN_SNOW, News.WARN_ICE, News.WARN_STORM, News.WARN_COLD, News.WARN_FIRE, News.WARN_FLOOD, News.WARN_THAW -> Warning.company(n.about) == me
     News.COMPANY_STARTED -> n.about != me
     News.MILESTONE -> n.about shr 8 == me
     News.DECADE -> me >= 0
+    in News.CONTRACT_MET..News.CONTRACT_DONE -> world.contractView(n.about)?.company == me
+    News.RACE_NOBODY -> world.contractView(n.about)?.racers.orEmpty().any { it.company == me }
+    News.RENEW_FAILED, News.UPGRADE_FAILED, News.RAN_FLAT -> world.vehicleOf(n.about)?.owner == me
+    News.DIVERTED -> world.aircraft.getOrNull(n.about)?.owner == me
+    News.SLID -> world.roadVehicles.getOrNull(n.about)?.owner == me
     else -> true
 }
 
