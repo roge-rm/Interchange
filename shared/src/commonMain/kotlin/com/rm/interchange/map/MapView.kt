@@ -308,6 +308,7 @@ fun MapView(
                 var mode = Mode.Undecided
                 var lastCentre = Offset.Unspecified
                 var twoFrom = Offset.Zero
+                var pinched = false
                 var lastSpan = 0f
                 // The drag's first and last tiles.
                 var from: Pick? = null
@@ -336,6 +337,8 @@ fun MapView(
                         if (mode == Mode.Two) {
                             // Down to one finger after two: it moves the map until it lifts.
                             mode = Mode.Moving
+                            twoFrom = p.position
+                            pinched = true
                         } else if (mode == Mode.Undecided && (p.position - start).getDistance() > viewConfiguration.touchSlop) {
                             if (currentInput.drags) {
                                 val at = view.pick(world, start.x, start.y, w, h)
@@ -349,7 +352,8 @@ fun MapView(
                         }
                         when (mode) {
                             Mode.Using -> view.pick(world, p.position.x, p.position.y, w, h)?.let { gl.lastEdit = it.tileX to it.tileY; to = it; currentInput.dragTo(it) }
-                            Mode.Moving -> p.positionChange().let { view.pan(it.x, it.y) }
+                            // The last finger of a pinch slips as it lifts, so it too lets a vehicle go only once it's moved some way.
+                            Mode.Moving -> if (!pinched || !view.following || (p.position - twoFrom).getDistance() > PINCH_DRIFT.toPx()) p.positionChange().let { view.pan(it.x, it.y) }
                             else -> {}
                         }
                     }
