@@ -1464,6 +1464,7 @@ internal fun World.releaseAhead(t: Train) {
 private fun World.advance(t: Train, move: Int, free: Int) {
     if (move <= 0) return
     t.nose += minOf(move, free)
+    var moved = t.onTiles.isEmpty()
     while (t.nose > stepLength(t.steps.last())) {
         // Running into its depot, the nose goes on past the end of the tile, into the shed.
         if (depotTiles[stepTile(t.steps.last())] == t.shedGoal) break
@@ -1478,6 +1479,7 @@ private fun World.advance(t: Train, move: Int, free: Int) {
         if (signalFor(cur, next) >= 0) t.signalled = true
         else if (blocks[stepKey(next)] != blocks[stepKey(cur)]) t.signalled = false
         t.steps += next
+        moved = true
         shareFee(t, stepTile(next))
         // The engine's pilot pushes the snow off the line as it goes. Snow falls by the calendar, so without a plow it's one pass
         // in the square root of day length: in between one in day length, which would leave more snow on the line at long day lengths, and all.
@@ -1497,10 +1499,12 @@ private fun World.advance(t: Train, move: Int, free: Int) {
     val keep = (tail shr 32).toInt()
     if (keep > 0) repeat(keep) {
         val gone = t.steps.removeAt(0)
+        moved = true
         val key = stepKey(gone)
         if (reserved[key] == t.id && t.steps.none { stepKey(it) == key }) reserved.remove(key)
     }
-    countOn(t)
+    // Still on the same steps, it's counted already.
+    if (moved) countOn(t)
 }
 
 /** Turns the train round where it stands: the last wagon leads. */
