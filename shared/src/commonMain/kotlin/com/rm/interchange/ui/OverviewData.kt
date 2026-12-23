@@ -10,7 +10,7 @@ internal data class MapPlace(val x: Float, val y: Float, val owner: Int = -1, va
 internal class MapIndustry(val place: MapPlace, val kind: IndustryKind, val english: String, val french: String, val info: OverviewIndustry) {
     fun name(lang: String) = if (lang == "fr") french else english
 }
-internal data class MapSpan(val x: Int, val y: Int, val ex: Int, val ey: Int, val owner: Int)
+internal data class MapSpan(val x: Int, val y: Int, val ex: Int, val ey: Int, val owner: Int, val road: Boolean)
 
 /** The most terrain pixels the overview has on a side; a bigger map takes every second tile or so. */
 internal const val TERRAIN_MOST = 2048
@@ -41,7 +41,7 @@ internal class MapSnapshot(w: World) {
     /** Tiles with track, their [Track] bits and owner; tiles with road, their road bits and builder. */
     val rail = SparseTiles.of(w.track, w.owner)
     val roads = SparseTiles.of(w.road, w.roadOwner)
-    val spans = w.spans.filterNotNull().map { MapSpan(it.x0, it.y0, it.x1, it.y1, it.owner) }
+    val spans = w.spans.filterNotNull().map { MapSpan(it.x0, it.y0, it.x1, it.y1, it.owner, it.road) }
     val towns = w.towns.map { MapPlace(it.x + 0.5f, it.y + 0.5f, name = it.name, population = it.population, id = it.id) }.sortedByDescending { it.population }
     val stations = w.stations.filterNotNull().map { MapPlace(it.signX + 0.5f, it.signY + 0.5f, it.owner, id = it.id) }
     val industries = run {
@@ -156,7 +156,7 @@ internal class MapImage(val data: MapSnapshot) {
                 }
             }
         }
-        for (s in data.spans) rail.getOrPut(s.owner) { Path() }.apply {
+        for (s in data.spans) (if (s.road) roads else rail).getOrPut(s.owner) { Path() }.apply {
             moveTo(s.x + 0.5f, s.y + 0.5f)
             lineTo(s.ex + 0.5f, s.ey + 0.5f)
         }

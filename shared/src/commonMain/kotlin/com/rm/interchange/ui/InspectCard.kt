@@ -8,12 +8,19 @@ import com.rm.interchange.sim.Cargo
 import com.rm.interchange.sim.Closure
 import com.rm.interchange.sim.Industry
 import com.rm.interchange.sim.PAVED
+import com.rm.interchange.sim.Spans
+import com.rm.interchange.sim.Surface
+import com.rm.interchange.sim.TRAM
 import com.rm.interchange.sim.Track
 import com.rm.interchange.sim.World
 import com.rm.interchange.sim.approvalLevel
 import com.rm.interchange.sim.houseOf
 import com.rm.interchange.sim.industryAt
 import com.rm.interchange.sim.mud
+import com.rm.interchange.sim.oneWayOf
+import com.rm.interchange.sim.roadDeckAt
+import com.rm.interchange.sim.roadSpanAt
+import com.rm.interchange.sim.surfaceOf
 import com.rm.interchange.sim.stockView
 import com.rm.interchange.sim.trackLimit
 import org.jetbrains.compose.resources.StringResource
@@ -80,6 +87,19 @@ fun InspectCard(world: World, x: Int, y: Int, onTown: (Int) -> Unit, onClose: ()
                 )
             }
             if (world.owner[i].toInt() == LocalCompany.current) InfoRow(stringResource(Res.string.owner_label), stringResource(Res.string.your_company), Glyph.Flag)
+        }
+        val span = world.roadSpanAt(i) ?: world.roadDeckAt(i)
+        if (span != null) {
+            Head(stringResource(if (span.tunnel) Res.string.tool_tunnel else Res.string.tool_bridge), if (span.tunnel) Glyph.Tunnel else Glyph.Bridge)
+            val styles = stringArrayResource(Res.array.bridge_styles)
+            val surfaces = stringArrayResource(Res.array.surfaces)
+            val made = listOfNotNull(
+                styles.getOrNull(span.style).takeUnless { span.tunnel }, surfaces.getOrNull(surfaceOf(span.roadKind)),
+                stringResource(Res.string.tool_tram).takeIf { span.roadKind and TRAM != 0 }, stringResource(Res.string.tool_one_way).takeIf { oneWayOf(span.roadKind) != 0 },
+            )
+            InfoRow(stringResource(Res.string.group_road), made.joinToString(stringResource(Res.string.list_join)), Glyph.Road)
+            InfoRow(stringResource(Res.string.top_speed), stringResource(Res.string.kmh, minOf(Surface.SPEED[surfaceOf(span.roadKind)], Spans.ROAD_SPEED[span.style])), Glyph.Speed)
+            if (span.owner == LocalCompany.current) InfoRow(stringResource(Res.string.owner_label), stringResource(Res.string.your_company), Glyph.Flag)
         }
         if (town != null) {
             Head(town.name, Glyph.Home)
@@ -160,6 +180,7 @@ internal fun tileKind(world: World, x: Int, y: Int, lang: String): Any {
         house != null -> house.name(lang)
         world.canals.contains(i) -> Res.string.kind_canal
         world.locks.containsKey(i) -> Res.string.kind_lock
+        world.roadSpanAt(i) != null -> if (world.roadSpanAt(i)!!.tunnel) Res.string.tool_tunnel else Res.string.tool_bridge
         road != 0 -> if (road and PAVED != 0) Res.string.paved_street else Res.string.dirt_road
         world.trackAt(x, y) != 0 -> Res.string.kind_track
         world.isWater(x, y) -> Res.string.kind_water

@@ -92,7 +92,10 @@ import com.rm.interchange.sim.TrackKind
 import com.rm.interchange.sim.Hyperloop
 import com.rm.interchange.sim.canalCost
 import com.rm.interchange.sim.bridgeCost
+import com.rm.interchange.sim.roadBridgeCost
 import com.rm.interchange.sim.bridgeRefusal
+import com.rm.interchange.sim.roadBridgeRefusal
+import com.rm.interchange.sim.roadSpanQuote
 import com.rm.interchange.sim.stationsToJoin
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -1196,6 +1199,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
     // A bore rather than a concrete span, for the bridge tool on tube.
     var boring by remember { mutableStateOf(false) }
     var bridgePlan by remember { mutableStateOf<Command.Bridge?>(null) }
+    var roadBridgePlan by remember { mutableStateOf<Command.RoadBridge?>(null) }
     // The tray folds to its line once something's built, to show more of the map.
     var folded by remember { mutableStateOf(false) }
     var plan by remember { mutableStateOf<Command.Rail?>(null) }
@@ -1351,7 +1355,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         // Once for the gesture. A drag's tiles share the one sound.
         when (tool) {
             Tool.Track, Tool.Road, Tool.TramRails, Tool.Canal, Tool.Clear, Tool.Remove, Tool.Level, Tool.Trees -> Sounds.earth()
-            Tool.Signals, Tool.Bridge, Tool.Wires -> Sounds.clunk()
+            Tool.Signals, Tool.Bridge, Tool.RoadBridge, Tool.Wires -> Sounds.clunk()
             else -> {}
         }
     }
@@ -1408,6 +1412,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         Tool.Waypoint -> Command.Waypoint(me, at.tileX, at.tileY)
         Tool.PriorityTrack, Tool.PriorityRoad -> priorityRun(me, at, at, tool == Tool.PriorityRoad, !removing)
         Tool.Tunnel -> if (!tube) Command.Tunnel(me, at.tileX, at.tileY, guideway) else null
+        Tool.RoadTunnel -> Command.RoadTunnel(me, at.tileX, at.tileY, roadSurface)
         Tool.SnowShed, Tool.SnowFence -> Command.SnowWorks(me, at.tileX, at.tileY, shed = tool == Tool.SnowShed)
         Tool.Station -> stationPlan(me, at, at, stationAlongX).copy(maglev = guideway, tube = tube)
         Tool.Depot -> depotAt(world, me, at).copy(maglev = guideway, tube = tube)
@@ -1433,6 +1438,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             override fun buildArea(from: Pick, to: Pick): IntArray? {
                 if (tool == Tool.PlaceIndustry) return industryArea(to.tileX, to.tileY)
                 if (tool == Tool.Tunnel) return if (tube) null else world.companies.getOrNull(me)?.let { world.tunnelFrom(it, from.tileX, from.tileY, guideway) }?.let { intArrayOf(it.x0, it.y0, it.x1, it.y1) }
+                if (tool == Tool.RoadTunnel) return world.companies.getOrNull(me)?.let { world.tunnelFrom(it, from.tileX, from.tileY, road = true) }?.let { intArrayOf(it.x0, it.y0, it.x1, it.y1) }
                 // A drag's line, which for a diagonal piece ends off the finger.
                 return plan?.let { intArrayOf(it.sx, it.sy, it.ex, it.ey) }
             }
@@ -1458,7 +1464,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 get() = editor && tool in EDITOR_DRAGS
             override val drags: Boolean
                 get() = pick == null && copyPick.value == null && cards.adding == null && (editing ||
-                    tool == Tool.Track || tool == Tool.Wires || tool == Tool.Signals || tool == Tool.PriorityTrack || tool == Tool.PriorityRoad || tool == Tool.Station || tool == Tool.Bridge || tool == Tool.Road || tool == Tool.TramRails || tool == Tool.Canal || tool == Tool.Clear || tool == Tool.Remove || tool == Tool.Level || tool == Tool.Trees)
+                    tool == Tool.Track || tool == Tool.Wires || tool == Tool.Signals || tool == Tool.PriorityTrack || tool == Tool.PriorityRoad || tool == Tool.Station || tool == Tool.Bridge || tool == Tool.RoadBridge || tool == Tool.Road || tool == Tool.TramRails || tool == Tool.Canal || tool == Tool.Clear || tool == Tool.Remove || tool == Tool.Level || tool == Tool.Trees)
             override fun tap(at: Pick) {
                 val ground = world.index(at.tileX, at.tileY)
                 pick?.let { it.onTile(ground); return }
@@ -1574,6 +1580,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     Tool.TramRails -> roadPlan = roadLine(me, s, at, roadSurface, removing, tram = true)
                     Tool.Station -> { stationHeld = null; stationPlan = stationPlan(me, s, at, stationAlongX).copy(maglev = guideway, tube = tube) }
                     Tool.Bridge -> bridgePlan = bridgePlan(me, s, at, if (tube) tubeStyle else if (guideway) Spans.CONCRETE else bridgeStyle).copy(maglev = guideway, tube = tube)
+                    Tool.RoadBridge -> roadBridgePlan = bridgePlan(me, s, at, bridgeStyle).let { Command.RoadBridge(me, it.x0, it.y0, it.x1, it.y1, it.style, roadSurface) }
                     Tool.Canal -> canalPlan = roadLine(me, s, at, 0, removing).let { Command.Canal(me, it.sx, it.sy, it.ex, it.ey, removing) }
                     Tool.Clear -> clearPlan = Command.ClearArea(me, s.tileX, s.tileY, at.tileX, at.tileY)
                     Tool.Remove -> removePlan = Command.RemoveArea(me, s.tileX, s.tileY, at.tileX, at.tileY)
@@ -1598,6 +1605,11 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     runner.request(b)
                     if (why == Refusal.NONE) built() else if (b.x0 != b.x1 || b.y0 != b.y1) refuse(why)
                 }
+                roadBridgePlan?.let { b ->
+                    val why = world.companies.getOrNull(me)?.let { world.roadBridgeRefusal(it, b) } ?: Refusal.NONE
+                    runner.request(b)
+                    if (why == Refusal.NONE) built() else if (b.x0 != b.x1 || b.y0 != b.y1) refuse(why)
+                }
                 roadPlan?.let { runner.request(it); built() }
                 canalPlan?.let { runner.request(it); built() }
                 clearPlan?.let { runner.request(it); built() }
@@ -1613,6 +1625,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 plan = null
                 stationPlan = null
                 bridgePlan = null
+                roadBridgePlan = null
                 roadPlan = null
                 canalPlan = null
                 clearPlan = null
@@ -1645,6 +1658,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         ?: signalPlan?.takeIf { !it.remove }?.let { p -> world.signalRunCost(p).let { (cost, n) -> n to cost } }
         ?: stationPlan?.let { p -> world.stationCost(p)?.let { ((kotlin.math.abs(p.x1 - p.x0) + 1) * (kotlin.math.abs(p.y1 - p.y0) + 1)) to it } }
         ?: bridgePlan?.let { p -> world.bridgeCost(company, p).takeIf { it >= 0 }?.let { (maxOf(kotlin.math.abs(p.x1 - p.x0), kotlin.math.abs(p.y1 - p.y0)) + 1) to it } }
+        ?: roadBridgePlan?.let { p -> world.roadBridgeCost(company, p).takeIf { it >= 0 }?.let { (maxOf(kotlin.math.abs(p.x1 - p.x0), kotlin.math.abs(p.y1 - p.y0)) + 1) to it } }
     // Building's free in the editor.
     val dragText = if (editor) null else dragged?.takeIf { it.first > 0 }?.let { (n, cost) ->
         val tiles = pluralStringResource(if (signalPlan != null) Res.plurals.drag_signals else Res.plurals.drag_tiles, n, n)
@@ -1695,6 +1709,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             overlay = drawLit(world, view, worldView.value, riskView.value, showPriority, settings.risk, plan?.let { p -> { painter -> drawTrackPlan(world, painter, p) } }
                 ?: (stationPlan ?: stationHeld?.first)?.let { p -> { painter -> drawStationPlan(world, painter, p) } }
                 ?: bridgePlan?.let { p -> { painter -> drawBridgePlan(world, painter, p) } }
+                ?: roadBridgePlan?.let { p -> { painter -> drawRoadBridgePlan(world, painter, p) } }
                 ?: roadPlan?.let { p -> { painter -> drawRoadPlan(world, painter, p) } }
                 ?: canalPlan?.let { p -> { painter -> drawCanalPlan(world, painter, p) } }
                 ?: clearPlan?.let { p -> { painter -> drawClearPlan(world, painter, p) } }
@@ -1708,7 +1723,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     draw
                 }),
             overlayKey = listOf(
-                litKey(worldView.value, riskView.value, showPriority, settings.risk), plan, stationPlan ?: stationHeld?.first, bridgePlan,
+                litKey(worldView.value, riskView.value, showPriority, settings.risk), plan, stationPlan ?: stationHeld?.first, bridgePlan, roadBridgePlan,
                 roadPlan, canalPlan, clearPlan, removePlan, levelPlan, treePlan, signalPlan, priorityPlan, areaPlan?.toList(), areaBad,
                 Palette.safe,
             ),
@@ -2065,7 +2080,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         val besideTools = windows.desktop && layout.sideTools
         val tray: @Composable (Modifier) -> Unit = { trayWidth ->
             if (tool.group != ToolGroup.Inspect && cards.adding == null) {
-                val refusedHere = refusal != Refusal.NONE && (tool == Tool.Bridge || tool == Tool.Airport)
+                val refusedHere = refusal != Refusal.NONE && (tool == Tool.Bridge || tool == Tool.RoadBridge || tool == Tool.Airport)
                 // Costs are quoted for the tile at the middle of the screen, with a mark when its cold or the season raises them.
                 val here = world.index(view.focusX.toInt().coerceIn(0, world.width - 1), view.focusY.toInt().coerceIn(0, world.height - 1))
                 val mark = world.costMark(here)
@@ -2082,6 +2097,8 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     Tool.Bridge -> if (tube && boring) stringResource(Res.string.cost_tile, money(world.build(Hyperloop.BORE, Mix.SPANS[Spans.TUNNEL], here))) else if (tube) stringResource(Res.string.cost_tile, money(world.build(Spans.COST[Spans.CONCRETE], Mix.SPANS[Spans.CONCRETE], here) * Hyperloop.SPAN_TIMES)) else if (guideway) stringResource(Res.string.cost_tile, money(world.build(Spans.COST[Spans.CONCRETE], Mix.SPANS[Spans.CONCRETE], here) * Maglev.SPAN_TIMES)) else stringResource(Res.string.cost_tile, money(world.build(Spans.COST[bridgeStyle], Mix.SPANS[bridgeStyle], here)))
                     Tool.Wires, Tool.TramRails -> if (!onRail && tool == Tool.Wires) null else stringResource(Res.string.cost_tile, money(world.build(Prices.WIRE, Mix.WIRE, here)))
                     Tool.Road -> stringResource(Res.string.cost_tile, money(world.build(Surface.COST[roadSurface], Mix.SURFACES[roadSurface], here)))
+                    Tool.RoadBridge -> stringResource(Res.string.cost_tile, money(world.roadSpanQuote(bridgeStyle, roadSurface, here)))
+                    Tool.RoadTunnel -> stringResource(Res.string.cost_tile, money(world.roadSpanQuote(Spans.TUNNEL, roadSurface, here)))
                     Tool.RoadStop -> money(world.build(Prices.ROAD_STOP, Mix.ROAD_STOP, here))
                     Tool.Garage -> money(world.build(Prices.DEPOT, Mix.DEPOT, here))
                     Tool.SaltDepot -> money(world.price(world.saltDepotCost()))
@@ -2109,7 +2126,8 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 val signalKinds = stringArrayResource(Res.array.signal_kinds)
                 // The choice picked, named before the cost since the buttons only have glyphs.
                 val picked = when (tool) {
-                    Tool.Road -> surfaces.getOrNull(roadSurface)
+                    Tool.Road, Tool.RoadTunnel -> surfaces.getOrNull(roadSurface)
+                    Tool.RoadBridge -> listOfNotNull(bridgeStyles.getOrNull(bridgeStyle), surfaces.getOrNull(roadSurface)).joinToString(stringResource(Res.string.list_join))
                     Tool.Airport -> airportKinds.getOrNull(airportKind)
                     Tool.Bridge -> if (tube && boring) stringResource(Res.string.bore) else bridgeStyles.getOrNull(if (tube || guideway) Spans.CONCRETE else bridgeStyle)
                     Tool.Signals -> if (removing) null else signalKinds.getOrNull(signalKind)
@@ -2127,8 +2145,13 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                         val sizes = stringArrayResource(Res.array.town_sizes)
                         StepSliderRow(Glyph.Home, stringResource(Res.string.town_size_label), TownSize.HOUSES.indices.toList(), townSize, { sizes.getOrElse(it) { "" } }) { townSize = it }
                     }
-                    Tool.Road -> trackOptions += {
-                        for (s in Surface.entries(year)) OptionButton(SURFACE_GLYPHS[s], surfaces.getOrElse(s) { "" }, roadSurface == s) { roadSurface = s }
+                    Tool.Road, Tool.RoadBridge, Tool.RoadTunnel -> {
+                        if (tool == Tool.RoadBridge) trackOptions += {
+                            for (s in 0 until 3) if (year >= Spans.FROM[s] || s == bridgeStyle) OptionButton(BRIDGE_GLYPHS[s], bridgeStyles.getOrElse(s) { "" }, bridgeStyle == s) { bridgeStyle = s }
+                        }
+                        trackOptions += {
+                            for (s in Surface.entries(year)) OptionButton(SURFACE_GLYPHS[s], surfaces.getOrElse(s) { "" }, roadSurface == s) { roadSurface = s }
+                        }
                     }
                     Tool.Airport -> if (Airports.entries(year, world.settings.future).isNotEmpty()) trackOptions += {
                         for (k in Airports.entries(year, world.settings.future)) OptionButton(AIRPORT_GLYPHS[k], airportKinds.getOrElse(k) { "" }, airportKind == k) { airportKind = k }

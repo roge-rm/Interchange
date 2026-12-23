@@ -11,6 +11,7 @@ import com.rm.interchange.sim.pieceKey
 import com.rm.interchange.sim.CATCHMENT
 import com.rm.interchange.sim.World
 import com.rm.interchange.sim.bridgeCost
+import com.rm.interchange.sim.roadBridgeCost
 import kotlin.math.abs
 
 /**
@@ -113,15 +114,21 @@ fun bridgePlan(company: Int, start: Pick, end: Pick, style: Int): Command.Bridge
 }
 
 /** The tiles [plan] would span, head to head, lit if it can be built and red if not. */
-fun DrawScope.drawBridgePlan(world: World, painter: LandPainter, plan: Command.Bridge) {
-    val ok = world.companies.getOrNull(plan.company)?.let { world.bridgeCost(it, plan) >= 0 } ?: false
-    val dx = (plan.x1 - plan.x0).coerceIn(-1, 1)
-    val dy = (plan.y1 - plan.y0).coerceIn(-1, 1)
-    val n = maxOf(abs(plan.x1 - plan.x0), abs(plan.y1 - plan.y0))
+fun DrawScope.drawBridgePlan(world: World, painter: LandPainter, plan: Command.Bridge) =
+    drawSpanPlan(world, painter, plan.x0, plan.y0, plan.x1, plan.y1, world.companies.getOrNull(plan.company)?.let { world.bridgeCost(it, plan) >= 0 } ?: false)
+
+/** The same for a road bridge. */
+fun DrawScope.drawRoadBridgePlan(world: World, painter: LandPainter, plan: Command.RoadBridge) =
+    drawSpanPlan(world, painter, plan.x0, plan.y0, plan.x1, plan.y1, world.companies.getOrNull(plan.company)?.let { world.roadBridgeCost(it, plan) >= 0 } ?: false)
+
+private fun DrawScope.drawSpanPlan(world: World, painter: LandPainter, x0: Int, y0: Int, x1: Int, y1: Int, ok: Boolean) {
+    val dx = (x1 - x0).coerceIn(-1, 1)
+    val dy = (y1 - y0).coerceIn(-1, 1)
+    val n = maxOf(abs(x1 - x0), abs(y1 - y0))
     val axis = if (dx != 0) Track.X else Track.Y
     for (k in 0..n) {
-        val x = plan.x0 + dx * k
-        val y = plan.y0 + dy * k
+        val x = x0 + dx * k
+        val y = y0 + dy * k
         if (!world.inside(x, y)) continue
         with(painter) { track(x, y, axis, if (ok) PLAN_OK else PLAN_BAD, if (ok) Color(0xCCFFFFFF) else PLAN_BAD) }
     }

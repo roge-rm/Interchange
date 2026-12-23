@@ -48,8 +48,8 @@ enum class Tool(
     TramRails(ToolGroup.Road, Res.string.tool_tram, Glyph.Rail, ready = true),
     SaltDepot(ToolGroup.Road, Res.string.tool_salt, Glyph.Dome, ready = true),
     PriorityRoad(ToolGroup.Road, Res.string.tool_priority_road, Glyph.Flag, ready = true),
-    RoadBridge(ToolGroup.Road, Res.string.tool_bridge, Glyph.Bridge),
-    RoadTunnel(ToolGroup.Road, Res.string.tool_tunnel, Glyph.Tunnel),
+    RoadBridge(ToolGroup.Road, Res.string.tool_bridge, Glyph.Bridge, ready = true),
+    RoadTunnel(ToolGroup.Road, Res.string.tool_tunnel, Glyph.Tunnel, ready = true),
 
     Dock(ToolGroup.Water, Res.string.tool_dock, Glyph.Dock, ready = true),
     Shipyard(ToolGroup.Water, Res.string.tool_shipyard, Glyph.Depot, ready = true),

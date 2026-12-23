@@ -11,7 +11,7 @@ internal fun World.quote(c: Command): Long? {
     fun some(of: Pair<Long, Int>) = of.first.takeIf { of.second > 0 && it != 0L }
     return when (c) {
         is Command.Rail -> some(railCost(c))?.takeIf { it > 0 }
-        is Command.Road -> if (c.tram) tramCost(c) else if (c.sx == c.ex && c.sy == c.ey && !roadTapFits(c)) null else roadCost(company, c).takeIf { it > 0 }
+        is Command.Road -> if (c.tram) tramCost(c) else if (c.sx == c.ex && c.sy == c.ey && !roadTapFits(company, c)) null else roadCost(company, c).takeIf { it > 0 }
         is Command.Canal -> some(canalCost(company, c))
         is Command.Clear -> some(clearCost(c.company, Command.ClearArea(c.company, c.x, c.y, c.x, c.y)))
         is Command.Remove -> some(removeCost(c.company, Command.RemoveArea(c.company, c.x, c.y, c.x, c.y)))
@@ -36,6 +36,7 @@ internal fun World.quote(c: Command): Long? {
         is Command.Buoy -> if (!isWater(c.x, c.y)) null else build(BUOY_COST, Mix.BUOY)
         is Command.Airport -> if (airportRefusal(company, c) != Refusal.NONE) null else build(Airports.COST[c.kind], Mix.AIRPORT, index(c.x, c.y))
         is Command.Tunnel -> tunnelCost(company, c.x, c.y, c.maglev).takeIf { it > 0 }
+        is Command.RoadTunnel -> roadTunnelCost(company, c.x, c.y, c.surface).takeIf { it > 0 }
         is Command.SnowWorks -> index(c.x, c.y).let { i ->
             if (c.shed) woodBuild(SHED_COST, Mix.SHED, i).takeIf { owner[i].toInt() == c.company && !sheds.contains(i) }
             else woodBuild(FENCE_COST, Mix.FENCE, i).takeIf { clear(c.x, c.y) && !fences.contains(i) }
@@ -46,10 +47,11 @@ internal fun World.quote(c: Command): Long? {
 }
 
 /** Whether a tap of road [c] would change its tile: a piece along x, as the sim lays one on its own. */
-private fun World.roadTapFits(c: Command.Road): Boolean {
+private fun World.roadTapFits(company: Company, c: Command.Road): Boolean {
     val x = c.sx
     val y = c.sy
     val i = index(x, y)
+    if (roadSpanAt(i) != null) return !c.remove && roadCost(company, c) > 0
     val has = road[i].toInt()
     val along = roadBit(Track.XM) or roadBit(Track.XP)
     if (c.remove) return roadOwner[i].toInt() == c.company && has and along != 0 && !roadStops.containsKey(i)
@@ -64,9 +66,16 @@ private fun World.roadTapFits(c: Command.Road): Boolean {
 internal fun World.tramCost(c: Command.Road): Long? {
     if (c.remove) return null
     var cost = 0L
+    // A bridge or tunnel is railed whole, once, from either head.
+    val spans = HashSet<Int>()
     for (y in minOf(c.sy, c.ey)..maxOf(c.sy, c.ey)) for (x in minOf(c.sx, c.ex)..maxOf(c.sx, c.ex)) {
         if (!inside(x, y) || road[index(x, y)].toInt() == 0) continue
         val i = index(x, y)
+        val span = roadSpanAt(i)
+        if (span != null) {
+            if (spans.add(span.id)) cost += railSpanCost(c.company, span)
+            continue
+        }
         val owned = roadOwner[i].toInt()
         if ((owned < 0 || owned == c.company) && roadKind[i].toInt() and TRAM == 0 && !isWater(x, y)) cost += build(Prices.WIRE, Mix.WIRE, i)
     }
