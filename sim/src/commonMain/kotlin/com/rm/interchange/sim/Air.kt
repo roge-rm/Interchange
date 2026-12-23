@@ -93,10 +93,10 @@ class Aircraft(
     var depot: Int,
     var cargoChoice: Int = -1,
 ) : Carrier {
-    var name = ""
+    override var name = ""
 
     /** Its number in its company's aircraft, from 1. Each company counts its own. */
-    var number = 0
+    override var number = 0
     override var group = -1
     override var shared = -1
     override var gap = 0
@@ -144,14 +144,15 @@ class Aircraft(
     var seasonalGear = true
     override val cargo = Array(Cargo.MAX) { ArrayList<Packet>() }
     override var profitThisYear = 0L
-    var profitLastYear = 0L
+    override var profitLastYear = 0L
+    override var log = VehicleLog()
     override val orders = ArrayList<Int>()
     override var order = 0
     var toDepot = false
-    var built = 0
+    override var built = 0
     var serviced = 0
     var reliability = 8500
-    var breakdowns = 0
+    override var breakdowns = 0
     var brokenFor = 0
     var servicing = false
     var service = true
@@ -347,6 +348,7 @@ internal fun World.buyAircraft(company: Company, depot: Depot, e: Engine, cargo:
     v.reliability = e.reliability * 100
     v.at = a.id
     if (e.floats) v.gear = wantedGear(v, a)
+    logEvent(v, VehicleEvent.BOUGHT)
     aircraft += v
 }
 
@@ -424,6 +426,7 @@ internal fun World.aircraftCommand(company: Company, c: Command.CraftOrder) {
             v.built = workDay
             v.serviced = workDay
             v.reliability = v.info.reliability * 100
+            logEvent(v, VehicleEvent.RENEWED)
         }
         Command.CraftOrder.GEAR -> v.seasonalGear = !v.seasonalGear
     }

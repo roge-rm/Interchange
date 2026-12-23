@@ -54,6 +54,7 @@ class Company(val id: Int, var name: String, var money: Long) {
     /** Values its conditional orders can test, 0 to [Order.COND_VALUE_MOST], each with a name of up to [COMPANY_VALUE_NAME_MOST]. */
     val values = IntArray(COMPANY_VALUES)
     val valueNames = Array(COMPANY_VALUES) { "" }
+    val record = CompanyRecord()
     // A group is a named list, separate from the shared order id.
     val groups = Array(4) { ArrayList<VehicleGroup>() }
 }

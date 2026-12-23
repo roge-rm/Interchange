@@ -47,6 +47,14 @@ internal fun <T> fleetNumber(owner: Int, list: List<T?>, ownerOf: (T) -> Int, nu
 interface Carrier {
     val id: Int
     val owner: Int
+    /** Its own name, or empty to be called by its [number] in the screen's language. */
+    var name: String
+    var number: Int
+    var profitLastYear: Long
+    /** The work day it was bought or last renewed. */
+    var built: Int
+    var breakdowns: Int
+    var log: VehicleLog
     val cargo: Array<ArrayList<Packet>>
     var profitThisYear: Long
     val orders: ArrayList<Int>
@@ -119,10 +127,10 @@ class RoadVehicle(
     /** What it's set to carry, a [Cargo] number among those it can, or -1 for its first. */
     var cargoChoice: Int = -1,
 ) : Carrier {
-    var name = ""
+    override var name = ""
 
     /** Its number in its company's road vehicles, from 1. Each company counts its own. */
-    var number = 0
+    override var number = 0
     override var group = -1
     override var shared = -1
     override var gap = 0
@@ -144,7 +152,8 @@ class RoadVehicle(
     var speed = 0
     override val cargo = Array(Cargo.MAX) { ArrayList<Packet>() }
     override var profitThisYear = 0L
-    var profitLastYear = 0L
+    override var profitLastYear = 0L
+    override var log = VehicleLog()
     override val orders = ArrayList<Int>()
     override var order = 0
     var toDepot = false
@@ -156,10 +165,10 @@ class RoadVehicle(
      * been off its stops and come back. Cleared once it's off them.
      */
     var leave = -1
-    var built = 0
+    override var built = 0
     var serviced = 0
     var reliability = 8500
-    var breakdowns = 0
+    override var breakdowns = 0
     var brokenFor = 0
     var servicing = false
     var service = true
@@ -255,6 +264,7 @@ internal fun World.buyRoadVehicle(company: Company, c: Command.BuyRoadVehicle) {
     v.serviced = workDay
     v.reliability = e.reliability * 100
     if (year >= Tires.WINTER_FROM && Climate.look(settings.region, year, Calendar.dayOfYear(startYear, day)) == Climate.WINTER) v.tires = Tires.WINTER
+    logEvent(v, VehicleEvent.BOUGHT)
     roadVehicles += v
 }
 
@@ -332,6 +342,7 @@ internal fun World.roadVehicleCommand(company: Company, c: Command.RoadOrder) {
             v.built = workDay
             v.serviced = workDay
             v.reliability = v.info.reliability * 100
+            logEvent(v, VehicleEvent.RENEWED)
         }
         Command.RoadOrder.TIRES -> v.seasonalTires = !v.seasonalTires
     }

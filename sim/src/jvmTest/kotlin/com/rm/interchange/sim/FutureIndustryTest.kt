@@ -51,11 +51,11 @@ class FutureIndustryTest {
         repeat(3_000) { w.step() }
         val old = Save.read(Save.write(w, version = 75))
         val now = Save.read(Save.write(w))
-        assertEquals(w.checksum(), old.checksum())
-        assertEquals(w.checksum(), now.checksum())
+        assertEquals(w.checksum(records = false), old.checksum(records = false))
+        assertEquals(w.checksum(records = false), now.checksum(records = false))
         while (w.day < 1_500) { w.step(); old.step(); now.step() }
-        assertEquals(w.checksum(), old.checksum())
-        assertEquals(w.checksum(), now.checksum())
+        assertEquals(w.checksum(records = false), old.checksum(records = false))
+        assertEquals(w.checksum(records = false), now.checksum(records = false))
         assertTrue(w.industries.none { w.roster.industries[it.kind].future })
         assertTrue(w.news.none { it.kind == News.INDUSTRY_CLOSING })
         assertEquals(Cargo.COUNT, old.cargoCount)
@@ -189,7 +189,7 @@ class FutureIndustryTest {
         repeat(3_000) { w.step() }
         val mill = place(w, "steel_mill", 2, 2)
         mill.closing = 4
-        assertEquals(77, Save.VERSION)
+        assertEquals(78, Save.VERSION)
         val again = Save.read(Save.write(w))
         assertEquals(4, again.industries[mill.id].closing)
         assertEquals(w.checksum(), again.checksum())

@@ -92,6 +92,7 @@ private fun World.payRenewal(v: Carrier, kind: Int, cost: Long): Boolean {
         return false
     }
     spend(c, Books.NEW_TRAINS, cost)
+    logEvent(v, VehicleEvent.RENEWED)
     v.renewFailed = false
     v.renewAsked = NEVER_ASKED
     return true

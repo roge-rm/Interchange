@@ -84,11 +84,11 @@ class AutonomyTest {
         repeat(2_000) { w.step() }
         val old = Save.read(Save.write(w, version = 74))
         val now = Save.read(Save.write(w))
-        assertEquals(w.checksum(), old.checksum())
-        assertEquals(w.checksum(), now.checksum())
+        assertEquals(w.checksum(records = false), old.checksum(records = false))
+        assertEquals(w.checksum(records = false), now.checksum(records = false))
         repeat(3_000) { w.step(); old.step(); now.step() }
-        assertEquals(w.checksum(), old.checksum())
-        assertEquals(w.checksum(), now.checksum())
+        assertEquals(w.checksum(records = false), old.checksum(records = false))
+        assertEquals(w.checksum(records = false), now.checksum(records = false))
         assertTrue(old.tube.any { it })
     }
 
@@ -336,7 +336,7 @@ class AutonomyTest {
         }
         w.buyDrone("freight_drone", 0, intArrayOf(w.airports[0]!!.station, w.airports[1]!!.station))
         repeat(3_000) { w.step() }
-        assertEquals(77, Save.VERSION)
+        assertEquals(78, Save.VERSION)
         val again = Save.read(Save.write(w))
         assertEquals(w.checksum(), again.checksum())
         repeat(3_000) { w.step(); again.step() }

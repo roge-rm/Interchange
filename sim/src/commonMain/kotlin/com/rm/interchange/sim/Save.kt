@@ -16,7 +16,7 @@ package com.rm.interchange.sim
  */
 object Save {
     private val MAGIC = "ICHG".encodeToByteArray()
-    const val VERSION = 77
+    const val VERSION = 78
 
     /** A vehicle's [built] day as saved by [version]: work days from 36, calendar days before. */
     private fun World.builtOut(built: Int, version: Int) = if (version >= 36) built else built / settings.dayLength
@@ -387,6 +387,7 @@ object Save {
                 for (i in tiles) w.int(i)
             }
             if (version >= 76) for (ind in industries) w.uvar(ind.closing.toLong())
+            if (version >= 78) writeRecords(w, world, asScenario)
         }
         w.flush()
         val body = packer.finish()
@@ -1010,6 +1011,7 @@ object Save {
             }
             // Before 76 no closings told ahead.
             if (version >= 76) for (ind in industries) ind.closing = r.uvar().toInt().coerceIn(0, CLOSING_NOTICE).let { if (ind.closed) 0 else it }
+            if (version >= 78) readRecords(r, world, ::vehicle)
             // A conditional order with a test there isn't or a jump past the end is left out, as are orders past
             // the most a vehicle takes, as a command would.
             for (list in listOf<List<Carrier?>>(trains, roadVehicles, ships, aircraft)) for (v in list) {
@@ -1040,6 +1042,11 @@ object Save {
         world.workOutBlocks()
         // Worth isn't saved, so the goal bars read it right while paused. Value lows wait for the day tick, to stay in step.
         for (i in world.companies.indices) if (i < world.worth.size) world.worth[i] = world.companyValue(world.companies[i])
+        // Before 78 no records: vehicles start one now, and what a company has already done isn't news.
+        if (version < 78) {
+            for (list in world.fleets) for (v in list) if (v != null) world.startLog(v)
+            world.markMilestones()
+        }
         return world
     }
 

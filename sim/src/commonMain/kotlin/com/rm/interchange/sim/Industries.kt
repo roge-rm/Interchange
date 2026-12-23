@@ -127,6 +127,10 @@ class News(val kind: Int, val about: Int, val tick: Long) {
         const val FLOOD = 45
         /** The climate trend's line each decade; [News.about] packed by [ClimateLine]. */
         const val CLIMATE_DECADE = 46
+        /** A company's [Milestone]; [News.about] is its place, with the company shifted up 8. */
+        const val MILESTONE = 47
+        /** A decade has turned and each player's company has its [DecadeRow]; [News.about] is the year. */
+        const val DECADE = 48
 
         /** Whether [kind] is a weather warning packed by [Warning]. */
         fun isWarning(kind: Int) = kind in WARN_SNOW..WARN_COLD || kind in WARN_FIRE..WARN_THAW

@@ -37,6 +37,7 @@ internal fun World.crashed(tile: Int, hit: List<Pair<CrashVehicle, Carrier>>) {
     for ((_, v) in hit) {
         lost += v.cargo[Cargo.PASSENGERS].sumOf { it.count }
         for (c in v.cargo) c.clear()
+        logEvent(v, VehicleEvent.CRASH)
     }
     val log = crashes
     val drop = if (log.list.size >= CRASHES_MOST) 1 else 0

@@ -17,7 +17,7 @@ package com.rm.interchange.sim
 
 class Town(
     val id: Int,
-    val name: String,
+    var name: String,
     /** Its middle, where its first roads cross. */
     val x: Int,
     val y: Int,
@@ -33,6 +33,11 @@ class Town(
             field = v
             raiseCeiling(v)
         }
+    /** Its people at the start of the month and of the decade, -1 before the first. */
+    var monthStart = -1
+    var decadeStart = -1
+    /** Named by a player. */
+    var renamed = false
     var houses = 0
     /** Days until it next grows. */
     var growIn = 0

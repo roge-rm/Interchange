@@ -200,11 +200,11 @@ class RivalStyleTest {
         for (s in w.stations) if (s != null) s.service = -1
         val old = Save.read(Save.write(w, version = 65))
         assertTrue(old.rivals.all { it.style == RivalStyle.GENERAL && !it.styled })
-        assertEquals(w.checksum(), old.checksum())
+        assertEquals(w.checksum(records = false), old.checksum(records = false))
         repeat(60) {
             w.days(1)
             old.days(1)
-            assertEquals(w.checksum(), old.checksum(), "out of step on day $it")
+            assertEquals(w.checksum(records = false), old.checksum(records = false), "out of step on day $it")
         }
     }
 

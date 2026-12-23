@@ -96,6 +96,7 @@ object Codec {
     private const val STATION_TUBE = 81
     private const val DEPOT_TUBE = 82
     private const val BRIDGE_TUBE = 83
+    private const val RENAME = 84
 
     /** The most goals a [Command.SetGoals] may carry. */
     const val MOST_GOALS = 100
@@ -162,6 +163,7 @@ object Codec {
             is Command.BuyCompany -> { w.byte(BUY_COMPANY); w.int(c.company); w.int(c.target) }
             is Command.NewCompany -> { w.byte(NEW_COMPANY); w.int(c.company); w.string(c.name) }
             is Command.RenameCompany -> { w.byte(RENAME_COMPANY); w.int(c.company); w.string(c.name) }
+            is Command.Rename -> { w.byte(RENAME); w.int(c.company); w.int(c.what); w.int(c.id); w.string(c.name) }
             is Command.SetInsignia -> { w.byte(SET_INSIGNIA); w.int(c.company); w.bytes(c.pixels) }
             is Command.EditTerrain -> { w.byte(EDIT_TERRAIN); w.int(c.company); w.int(c.x0); w.int(c.y0); w.int(c.x1); w.int(c.y1); w.int(c.how); w.int(c.height) }
             is Command.PlaceTown -> { w.byte(PLACE_TOWN); w.int(c.company); w.int(c.x); w.int(c.y); w.string(c.name); w.int(c.size) }
@@ -224,6 +226,7 @@ object Codec {
         BUY_COMPANY -> Command.BuyCompany(r.int(), r.int())
         NEW_COMPANY -> Command.NewCompany(r.int(), r.string())
         RENAME_COMPANY -> Command.RenameCompany(r.int(), r.string())
+        RENAME -> Command.Rename(r.int(), r.int(), r.int(), r.string())
         SET_INSIGNIA -> Command.SetInsignia(r.int(), r.bytes())
         SIGNAL_KIND -> Command.Signal(r.int(), r.int(), r.int(), r.int(), r.int(), r.int())
         SIGNAL_RUN -> Command.SignalRun(r.int(), r.int(), r.int(), r.int(), r.int(), r.int(), r.int(), r.int(), r.bool())

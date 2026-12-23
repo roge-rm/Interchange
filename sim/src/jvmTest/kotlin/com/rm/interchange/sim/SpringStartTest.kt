@@ -122,14 +122,14 @@ class SpringStartTest {
         val b = Save.read(Save.write(a, version = 76))
         assertEquals(0, b.settings.startDay)
         assertEquals(20, b.day)
-        assertEquals(a.checksum(), b.checksum())
+        assertEquals(a.checksum(records = false), b.checksum(records = false))
         val old = java.io.File(System.getProperty("interchange.save") ?: return)
         val x = Save.read(old.readBytes())
         val y = Save.read(old.readBytes())
-        println("${old.name}: ${x.startYear} day ${x.day}, ${x.width}x${x.height}, checksum ${x.checksum()}")
+        println("${old.name}: ${x.startYear} day ${x.day}, ${x.width}x${x.height}, checksum ${x.checksum(records = false)}")
         assertEquals(0, x.settings.startDay)
         repeat(5 * Calendar.TICKS_PER_DAY) { x.step(); y.step() }
-        assertEquals(x.checksum(), y.checksum())
+        assertEquals(x.checksum(records = false), y.checksum(records = false))
     }
 
     @Test

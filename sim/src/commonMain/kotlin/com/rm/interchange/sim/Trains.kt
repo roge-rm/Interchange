@@ -45,10 +45,10 @@ class Train(
     formation: List<TrainCar>? = null,
 ) : Carrier {
     /** Its own name, or empty to be called by its number in the screen's language. */
-    var name = ""
+    override var name = ""
 
     /** Its number in its company's trains, from 1. Each company counts its own. */
-    var number = 0
+    override var number = 0
 
     internal val fallbackWagon = wagon
     /** Editable cars, nose first. Each locomotive brings its own tender. */
@@ -126,7 +126,8 @@ class Train(
     override val cargo = Array(Cargo.MAX) { ArrayList<Packet>() }
     /** Fares less running costs, this year and last, in dollars. */
     override var profitThisYear = 0L
-    var profitLastYear = 0L
+    override var profitLastYear = 0L
+    override var log = VehicleLog()
 
     /** How much of cargo [c] its cars hold. */
     override fun capacity(c: Int) = carEngines.indices.sumOf { i -> if (carCargoes[i] == c) roster[carEngines[i]].capacity else 0 }
@@ -215,11 +216,11 @@ class Train(
     internal var choseAt = -1L
 
     /** The work day it was bought or last renewed, and last serviced. */
-    var built = 0
+    override var built = 0
     var serviced = 0
     /** How reliable it is now, in hundredths of a percent, and how many times it's broken down. */
     var reliability = 8500
-    var breakdowns = 0
+    override var breakdowns = 0
     /** Ticks left standing broken down. */
     var brokenFor = 0
     /** Sent for a service, and whether the player wants it serviced at all. */
@@ -322,6 +323,7 @@ internal fun World.buyTrainFormation(company: Company, depotId: Int, cars: List<
     t.built = workDay
     t.serviced = workDay
     t.reliability = t.newReliability
+    logEvent(t, VehicleEvent.BOUGHT)
     trains += t
 }
 
@@ -422,6 +424,7 @@ internal fun World.trainCommand(company: Company, c: Command.TrainOrder) {
             t.built = workDay
             t.serviced = workDay
             t.reliability = t.newReliability
+            logEvent(t, VehicleEvent.RENEWED)
         }
         Command.TrainOrder.TURN -> if (!t.inDepot) {
             t.turnRound = true
@@ -858,6 +861,7 @@ private fun World.drive(t: Train) {
         }
         if (!t.snowbound) {
             t.snowbound = true
+            companies.getOrNull(t.owner)?.record?.winter = false
             tell(News.SNOWBOUND, t.id)
         }
         t.speed = 0

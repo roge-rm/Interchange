@@ -603,6 +603,7 @@ internal fun World.callAt(t: Carrier, s: Station, o: Int = 0) {
                     // Freight for an industry here goes to it to be made into its own.
                     taker?.let { bring(it, c, p.count) }
                     delivered(company.id, c, p.count, from, s, taker)
+                    carried(t, company, c, p.count, from, s)
                     if (c == Cargo.PASSENGERS) linkKey(from.id, s.id).let { k -> tripsMonth[k] = (tripsMonth[k] ?: 0) + p.count }
                     if (tally != null) {
                         tally.move(cl, p, p.count)

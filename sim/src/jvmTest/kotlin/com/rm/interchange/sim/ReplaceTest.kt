@@ -396,7 +396,7 @@ class ReplaceTest {
 
     @Test
     fun saveKeepsTheReplacementModel() {
-        assertEquals(77, Save.VERSION)
+        assertEquals(78, Save.VERSION)
         for (kind in kinds) {
             val f = fleet(kind)
             f.replace()

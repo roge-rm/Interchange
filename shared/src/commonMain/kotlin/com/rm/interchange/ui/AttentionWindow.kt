@@ -199,4 +199,6 @@ internal fun stopTitle(k: StopKind): String = stringResource(when (k) {
     StopKind.Industries -> Res.string.industries
     StopKind.Companies -> Res.string.companies
     StopKind.Weather -> Res.string.weather
+    StopKind.Milestones -> Res.string.milestones
+    StopKind.Decade -> Res.string.stop_decade
 })

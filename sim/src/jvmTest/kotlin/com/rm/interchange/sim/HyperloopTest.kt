@@ -59,11 +59,11 @@ class HyperloopTest {
         val now = Save.read(Save.write(w))
         assertTrue(old.tube.none { it })
         assertContentEquals(w.guideway, old.guideway)
-        assertEquals(w.checksum(), old.checksum())
-        assertEquals(w.checksum(), now.checksum())
+        assertEquals(w.checksum(records = false), old.checksum(records = false))
+        assertEquals(w.checksum(records = false), now.checksum(records = false))
         repeat(3_000) { w.step(); old.step(); now.step() }
-        assertEquals(w.checksum(), old.checksum())
-        assertEquals(w.checksum(), now.checksum())
+        assertEquals(w.checksum(records = false), old.checksum(records = false))
+        assertEquals(w.checksum(records = false), now.checksum(records = false))
         // No tube before 2060.
         old.apply(Command.Rail(0, 3, 30, 20, 30, Track.X, remove = false, tube = true))
         assertTrue(old.tube.none { it })

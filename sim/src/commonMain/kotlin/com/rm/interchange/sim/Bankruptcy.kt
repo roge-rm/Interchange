@@ -94,6 +94,7 @@ internal fun World.restart(c: Company, news: Boolean = true) {
     c.thisYear.fill(0)
     c.lastYear.fill(0)
     c.history.clear()
+    c.record.clear(day)
     c.monthIn = 0
     c.monthOut = 0
     // The company starting again does not keep orders from vehicles the last one sold.
@@ -202,7 +203,7 @@ internal fun World.newCompany(c: Command.NewCompany) {
     val given = cleanCompanyName(c.name)
     fun name() = if (given.isNotEmpty() && companyNameFree(given, id)) given else playerCompanyName(id)
     when {
-        id == companies.size && id < MAX_COMPANIES -> companies += Company(id, name(), 0).also { startFunds(it); giveInsignia(it) }
+        id == companies.size && id < MAX_COMPANIES -> companies += Company(id, name(), 0).also { startFunds(it); giveInsignia(it); it.record.since = day }
         companies.getOrNull(id)?.gone == true -> {
             companies[id].name = name()
             giveInsignia(companies[id])

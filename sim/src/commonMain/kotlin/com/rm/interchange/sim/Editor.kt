@@ -322,7 +322,6 @@ private const val TOWN_EDGE = 4
 private const val TOWNS_MOST = 30_000
 private const val INDUSTRIES_MOST = 30_000
 
-private const val TOWN_NAME_MOST = 40
 
 /** The most money a scenario can start each company with. */
 private const val MONEY_MOST = 1_000_000_000_000L

@@ -105,6 +105,7 @@ private fun World.settle(i: Int, k: Contract, now: Int, month: Int) {
             earn(company, Books.INCOME, pay(k.reward))
             k.status = Contract.DONE
             tell(News.CONTRACT_DONE, i)
+            reach(company, Milestone.FIRST_CONTRACT)
         } else if (now >= k.until) fail(i, k, company)
         return
     }
@@ -128,6 +129,7 @@ private fun World.settle(i: Int, k: Contract, now: Int, month: Int) {
     else if (k.met + k.misses >= k.months) {
         k.status = Contract.DONE
         tell(News.CONTRACT_DONE, i)
+        reach(company, Milestone.FIRST_CONTRACT)
     }
 }
 

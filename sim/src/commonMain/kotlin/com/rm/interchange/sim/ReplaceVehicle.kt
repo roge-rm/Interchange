@@ -9,7 +9,9 @@ private fun World.replacementModel(id: Int?, kind: VehicleKind): Engine? {
 private fun replacementCargo(choice: Int, e: Engine) =
     if (choice == -1 || choice in e.cargoes) choice else e.cargoes.firstOrNull() ?: -1
 
-private fun Carrier.copyLoadAndOrders(old: Carrier) {
+private fun World.copyLoadAndOrders(made: Carrier, old: Carrier) = with(made) {
+    log = old.log
+    logEvent(made, VehicleEvent.UPGRADED, modelOf(made))
     orders.addAll(old.orders)
     for (c in cargo.indices) if (capacity(c) > 0) cargo[c].addAll(old.cargo[c])
 }
@@ -102,7 +104,7 @@ internal fun World.rebuildTrain(old: Train, cars: List<TrainCar>): Train {
     made.onTiles = old.onTiles
     made.onPieces = old.onPieces
     made.onBlocks = old.onBlocks
-    made.copyLoadAndOrders(old)
+    copyLoadAndOrders(made, old)
     made.built = workDay
     made.serviced = workDay
     made.reliability = made.newReliability
@@ -174,7 +176,7 @@ internal fun World.rebuildRoadVehicle(old: RoadVehicle, e: Engine): RoadVehicle 
     made.slid = old.slid
     made.wreckedFor = old.wreckedFor
     made.cargoChoice = replacementCargo(old.cargoChoice, e)
-    made.copyLoadAndOrders(old)
+    copyLoadAndOrders(made, old)
     made.built = workDay
     made.serviced = workDay
     made.reliability = e.reliability * 100
@@ -244,7 +246,7 @@ internal fun World.rebuildShip(old: Ship, e: Engine): Ship {
     made.service = old.service
     made.noDepotUntil = old.noDepotUntil
     made.cargoChoice = replacementCargo(old.cargoChoice, e)
-    made.copyLoadAndOrders(old)
+    copyLoadAndOrders(made, old)
     made.built = workDay
     made.serviced = workDay
     made.reliability = e.reliability * 100
@@ -321,7 +323,7 @@ internal fun World.rebuildAircraft(old: Aircraft, e: Engine): Aircraft {
     made.service = old.service
     made.wreckedFor = old.wreckedFor
     made.cargoChoice = replacementCargo(old.cargoChoice, e)
-    made.copyLoadAndOrders(old)
+    copyLoadAndOrders(made, old)
     made.built = workDay
     made.serviced = workDay
     made.reliability = e.reliability * 100

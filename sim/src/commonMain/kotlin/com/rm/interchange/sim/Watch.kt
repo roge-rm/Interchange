@@ -24,7 +24,10 @@ enum class StopKind(val usual: Boolean) {
     Subsidies(false),
     Industries(false),
     Companies(false),
-    Weather(false);
+    Weather(false),
+    Milestones(true),
+    /** The summary at the turn of a decade. */
+    Decade(true);
 
     companion object {
         /** The kinds on at first, as bits by place. */
@@ -144,6 +147,8 @@ internal fun World.stopKind(n: News, company: Int): StopKind? = when (n.kind) {
     News.INDUSTRY_OPENS, News.INDUSTRY_CLOSES, News.PRODUCTION_UP, News.PRODUCTION_DOWN, News.PROSPECTING_FAILED, News.INDUSTRY_CLOSING, News.FUEL_SHOCK -> StopKind.Industries
     News.DIVERTED -> StopKind.Weather.takeIf { aircraft.getOrNull(n.about)?.owner == company }
     News.CLIMATE_DECADE -> StopKind.Weather
+    News.MILESTONE -> StopKind.Milestones.takeIf { n.about shr 8 == company }
+    News.DECADE -> StopKind.Decade
     else -> StopKind.Weather.takeIf { News.isWarning(n.kind) && Warning.company(n.about) == company }
 }
 

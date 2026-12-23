@@ -440,6 +440,7 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
             is Command.TownAction -> townAction(company, command)
             is Command.BuyCompany -> buyCompany(company, command)
             is Command.RenameCompany -> renameCompany(company, command.name)
+            is Command.Rename -> rename(company, command)
             is Command.SetInsignia -> setInsignia(company, command.pixels)
             is Command.NewCompany, is Command.Edit -> {}
         }
@@ -505,12 +506,15 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
                 industriesMonth()
                 contractsMonth()
                 goalsMonth()
+                milestonesMonth()
                 scenarioCheck()
             }
             if (Calendar.newYear(startYear, day) && day > 0) {
+                recordsYear()
                 passengersYear()
                 companiesYear()
                 climateYear(Calendar.year(startYear, day))
+                decadeTurn()
             }
         }
         // Rivals planning a railway or shipping line carry on with it.
@@ -521,9 +525,10 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
     /**
      * A hash of the whole world. Players compare it to find a copy that's gone
      * out of step. Each band of rows is hashed on its own, across the cores,
-     * and the bands put together in order.
+     * and the bands put together in order. Without [records] it leaves out names given and what's kept of the past,
+     * which a save from before 78 doesn't have.
      */
-    fun checksum(): Long {
+    fun checksum(records: Boolean = true): Long {
         val bands = LongArray(height)
         Workers.run(height) { y ->
             var h = -0x340d631b7bdddcdbL + y
@@ -644,6 +649,7 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
             for (s in stations) if (s != null && s.equipment != 0) { mix(s.id.toLong()); mix(s.equipment.toLong()) }
             for (c in companies) mix(c.handlingOwed)
         }
+        if (records) recordsChecksum(::mix)
         energyChecksum(::mix)
         maglevChecksum(::mix)
         hyperloopChecksum(::mix)

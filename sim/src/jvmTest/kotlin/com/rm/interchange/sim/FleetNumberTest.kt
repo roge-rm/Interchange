@@ -98,7 +98,7 @@ class FleetNumberTest {
         buy(w, 1, 1)
         buy(w, 0, 0)
         val old = Save.read(Save.write(w, version = 40))
-        assertEquals(w.checksum(), old.checksum())
+        assertEquals(w.checksum(records = false), old.checksum(records = false))
         assertEquals(1, old.trains[0]!!.number)
         assertEquals(1, old.trains[1]!!.number)
         assertEquals(2, old.trains[2]!!.number)

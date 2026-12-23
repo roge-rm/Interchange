@@ -45,6 +45,8 @@ class Station(val id: Int, var owner: Int, var name: String, val signX: Int, val
     var service = -1
     /** Its terminal equipment, as bits by [Equipment] part. */
     var equipment = 0
+    /** Named by a player, so its name is its own. */
+    var renamed = false
 }
 
 /** Every tile the station has, for its catchment. */

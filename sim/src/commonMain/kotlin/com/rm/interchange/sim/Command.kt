@@ -256,6 +256,9 @@ sealed interface Command {
     /** Renames the company giving it; a blank name or one another company has is left undone. */
     data class RenameCompany(override val company: Int, val name: String) : Command
 
+    /** Names station, town or vehicle [id], by [what] of [Named]; one it may not or that's taken is left undone. */
+    data class Rename(override val company: Int, val what: Int, val id: Int, val name: String) : Command
+
     /** Sets the company's insignia to [pixels], packed as [Insignia] has them; any that aren't one is left undone. */
     class SetInsignia(override val company: Int, val pixels: ByteArray) : Command {
         override fun equals(other: Any?) = other is SetInsignia && other.company == company && other.pixels.contentEquals(pixels)
