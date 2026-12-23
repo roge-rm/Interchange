@@ -56,7 +56,7 @@ object KeyInput {
      */
     private val down = HashMap<String, KeyAction>()
     private val taken = HashSet<String>()
-    /** Text fields with focus. Keys do nothing while there's one, but for Esc to leave it. */
+    /** Text fields with focus. Keys do nothing while there's one, but for Esc to leave it or close the window it's in. */
     internal var typing = 0
 
     val windowOpen get() = windows.isNotEmpty()
@@ -106,6 +106,10 @@ object KeyInput {
     }
 
     fun handle(event: KeyEvent): Boolean {
+        if (commandIsMeta && event.type == KeyEventType.KeyUp && (event.key == Key.MetaLeft || event.key == Key.MetaRight)) {
+            commandUp()
+            return false
+        }
         var key = KEY_NAMES[event.key] ?: return false
         if (key in ARROWS && event.fromGamepad()) key = KeyMap.PAD + key
         if (key == "pad_a") return tap(event)
@@ -142,6 +146,13 @@ object KeyInput {
         return used
     }
 
+    /** Cmd was let go of: a Mac browser doesn't say when a key pressed with it is, so every key counts as up. */
+    internal fun commandUp() {
+        held.clear()
+        down.clear()
+        taken.clear()
+    }
+
     /** A gamepad's A: a tap at the cursor while it's out, otherwise a press of what has focus. */
     private fun tap(event: KeyEvent): Boolean {
         if (event.type == KeyEventType.KeyDown) {
@@ -165,10 +176,10 @@ object KeyInput {
     fun pad(action: KeyAction): Boolean = press(action)
 
     private fun press(action: KeyAction): Boolean {
-        if (typing > 0) {
+        if (typing > 0 && action != KeyAction.Close) return false
+        if (typing > 0 && windows.isEmpty()) {
             // Out of a field in a window beside the map, which gets the keys back. The next press closes the window.
-            val leave = focusRoot
-            if (action != KeyAction.Close || windows.isNotEmpty() || leave == null) return false
+            val leave = focusRoot ?: return false
             leave()
             return true
         }

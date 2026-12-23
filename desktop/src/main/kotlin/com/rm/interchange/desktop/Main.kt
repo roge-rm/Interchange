@@ -29,15 +29,15 @@ fun main() {
     files = DesktopFiles(dataFolder())
     pictures = DesktopPictures
     application {
-        var place = remember { WindowPlace.load() }
-        val state = remember { place.state() }
+        val place = remember { arrayOf(WindowPlace.load()) }
+        val state = remember { place[0].state() }
         val closing = remember { booleanArrayOf(false) }
         val scope = rememberCoroutineScope()
         fun close() {
             if (closing[0]) return
             closing[0] = true
             val finish = {
-                place.after(state).save()
+                place[0].after(state).save()
                 AudioEngine.stop()
                 exitApplication()
             }
@@ -48,7 +48,7 @@ fun main() {
         val controls = remember {
             object : AppWindow {
                 // What full screen goes back to.
-                private var before = if (place.maximised) WindowPlacement.Maximized else WindowPlacement.Floating
+                private var before = if (place[0].maximised) WindowPlacement.Maximized else WindowPlacement.Floating
                 override var fullScreen: Boolean
                     get() = state.placement == WindowPlacement.Fullscreen
                     set(on) {
@@ -73,8 +73,8 @@ fun main() {
         LaunchedEffect(state) {
             snapshotFlow { Triple(state.placement, state.position, state.size) }.collectLatest {
                 delay(500)
-                place = place.after(state)
-                place.save()
+                place[0] = place[0].after(state)
+                place[0].save()
             }
         }
         Window(

@@ -569,11 +569,9 @@ fun LoadWindow(saves: List<SavedGames.Entry>, error: String?, onLoad: (SavedGame
  * and [onSave] then gets that save's name to write over.
  */
 @Composable
-fun SaveNameWindow(suggested: String, saves: List<SavedGames.Entry>, failed: Boolean, onSave: (String, String?) -> Unit, onClose: () -> Unit) {
+fun SaveNameWindow(suggested: String, saves: List<SavedGames.Entry>, failed: Boolean, saving: Boolean, onSave: (String, String?) -> Unit, onClose: () -> Unit) {
     // The title already asked about.
     var asked by remember { mutableStateOf<String?>(null) }
-    var sent by remember { mutableStateOf(false) }
-    if (failed) sent = false
     NameWindow(
         stringResource(Res.string.save), suggested,
         stringResource(if (asked != null) Res.string.replace else Res.string.save),
@@ -581,11 +579,11 @@ fun SaveNameWindow(suggested: String, saves: List<SavedGames.Entry>, failed: Boo
             if (asked != null && asked != typed) asked = null
             if (failed) stringResource(Res.string.save_failed) else if (asked != null) stringResource(Res.string.save_name_taken) else null
         },
-        allowed = { !sent },
+        allowed = { !saving },
         onDone = { typed ->
             val over = SavedGames.titled(saves, typed)
             if (over != null && asked != typed) asked = typed
-            else { sent = true; onSave(typed, over?.name) }
+            else onSave(typed, over?.name)
         },
         onClose = onClose,
     )
@@ -605,11 +603,11 @@ private fun NameWindow(
     }
     val clean = SavedGames.clean(typed)
     Window(title, onClose, Glyph.Save) {
-        Field(typed, stringResource(Res.string.save_name), { typed = it.take(SavedGames.TITLE_MOST) }, onDone = ::done)
+        Field(typed, stringResource(Res.string.save_name), { typed = it.take(SavedGames.TITLE_MOST) }, onDone = { done() })
         warning(clean)?.let { Text(it, color = c.bad, style = KitType.Body) }
         WindowActions {
             WindowAction(stringResource(Res.string.cancel), onClick = onClose)
-            WindowAction(action, enabled = clean.isNotEmpty() && allowed(clean), strong = true, onClick = ::done)
+            WindowAction(action, enabled = clean.isNotEmpty() && allowed(clean), strong = true, onClick = { done() })
         }
     }
 }

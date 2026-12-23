@@ -304,6 +304,8 @@ private fun Root(settings: Settings) {
     var gameId by remember { mutableStateOf("") }
     var leaving by remember { mutableStateOf<Leaving?>(null) }
     var saveFailed by remember { mutableStateOf(false) }
+    // A save asked for is still being written.
+    var saving by remember { mutableStateOf(false) }
     // Saving was asked for by its key, so it goes back to the game rather than the menu.
     var savingByKey by remember { mutableStateOf(false) }
     // The game opened to players on the network, while it is; and whether it's being opened, or why it couldn't be.
@@ -439,6 +441,7 @@ private fun Root(settings: Settings) {
         runner?.remote?.leave()
         runner?.stop()
         runner = null
+        saving = false
     }
 
     /** Where a player who doesn't leave after all goes back to. */
@@ -913,15 +916,20 @@ private fun Root(settings: Settings) {
             Win.SaveName -> runner?.let { r ->
                 r.game?.world?.let { w ->
                     val suggested = remember(r) { SavedGames.suggestedTitle(w, r.company) }
-                    SaveNameWindow(suggested, saves, saveFailed, onSave = { title, over ->
-                        SavedGames.save(r, title, gameId, over) { written ->
-                            scope.launch {
+                    SaveNameWindow(suggested, saves, saveFailed, saving, onSave = { title, over ->
+                        if (!saving) {
+                            saving = true
+                            saveFailed = false
+                            SavedGames.save(r, title, gameId, over) { written -> scope.launch {
+                                // The game may have been left since.
+                                if (runner !== r) return@launch
+                                saving = false
                                 if (written) {
                                     saves = SavedGames.list()
                                     saved = true
                                     if (savingByKey) close() else windows.open(Win.Menu)
                                 } else saveFailed = true
-                            }
+                            } }
                         }
                     }) { if (savingByKey) close() else windows.open(Win.Menu) }
                 }
@@ -1238,7 +1246,6 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
     var runwayAlongX by remember { mutableStateOf(true) }
     var roadPlan by remember { mutableStateOf<Command.Road?>(null) }
     var roadSurface by remember { mutableIntStateOf(Surface.entries(Calendar.year(world.startYear, world.day)).last()) }
-    val mapSize = cards.mapSize
     // Where the mouse rests over the map, read only by the tip so the screen doesn't compose as it moves.
     val hover = remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     // The land around the camera, a few times a second. The shore and the trees are counted again every couple of seconds.
@@ -1274,8 +1281,9 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     surveyed = time.markNow()
                     first = false
                 }
-                val w = mapSize.width
-                val h = mapSize.height
+                // Read from the state each time, as this outlives a change of the window's size.
+                val w = cards.mapSize.width
+                val h = cards.mapSize.height
                 if (w < 1f || h < 1f) continue
                 // Tiles from the middle to the edge. Zooming out makes a tile smaller and the reach wider.
                 val halfW = (w / (2f * view.halfWidth)).coerceAtLeast(4f)
@@ -1433,7 +1441,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         stationHeld = p to near.map { it.id to it.name.ifEmpty { stationNumber.replace("%d", (it.id + 1).toString()) } }
     }
 
-    val input = remember(tool, removing, stationAlongX, stationPicking, cards.adding, signalKind, signalSpacing, bridgeStyle, kind, boring, roadSurface, airportKind, runwayAlongX, trackPiece, townSize, industryKind, industryTurn, pick, copyPick.value) {
+    val input = remember(tool, removing, stationAlongX, stationPicking, cards.adding, signalKind, signalSpacing, bridgeStyle, kind, boring, roadSurface, airportKind, runwayAlongX, trackPiece, townSize, industryKind, industryTurn, pick, copyPick.value, stationNumber) {
         object : MapInput {
             override val builds: Int get() = buildCount[0]
             override fun buildArea(from: Pick, to: Pick): IntArray? {
@@ -1446,7 +1454,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             override val names: Boolean get() = tool == Tool.Inspect && pick == null && copyPick.value == null && cards.adding == null
             override fun tapName(name: MapName, at: androidx.compose.ui.geometry.Offset, mouse: Boolean): Boolean {
                 // A finger is less sure, so a vehicle under the name comes first.
-                if (!mouse && vehicleAt(world, view, moving(runner), at.x, at.y, mapSize.width, mapSize.height) != NO_VEHICLE) return false
+                if (!mouse && vehicleAt(world, view, moving(runner), at.x, at.y, cards.mapSize.width, cards.mapSize.height) != NO_VEHICLE) return false
                 val anchor = Spot(at.x / cards.density, at.y / cards.density)
                 when {
                     name.town -> windows.open(TownPane(name.id), anchor)
@@ -1470,7 +1478,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 val ground = world.index(at.tileX, at.tileY)
                 pick?.let { it.onTile(ground); return }
                 copyPick.value?.let { copying ->
-                    val key = vehicleAt(world, view, moving(runner), at.screenX, at.screenY, mapSize.width, mapSize.height)
+                    val key = vehicleAt(world, view, moving(runner), at.screenX, at.screenY, cards.mapSize.width, cards.mapSize.height)
                     val (kind, id) = when {
                         key == NO_VEHICLE -> -1 to -1
                         key >= 0 -> ShowVehicle.TRAIN to key / 256
@@ -1496,7 +1504,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 }
                 // Adding stops or looking, a tap on a building's roof means the building, not the land behind it.
                 val picking = cards.adding != null || tool == Tool.Inspect
-                val tile = if (!picking) ground else view.buildingAt(world, at, mapSize.width, mapSize.height) {
+                val tile = if (!picking) ground else view.buildingAt(world, at, cards.mapSize.width, cards.mapSize.height) {
                     world.depotTiles.containsKey(it) || world.stationTiles.containsKey(it) || world.stationBuildings.containsKey(it) || world.roadStops.containsKey(it) ||
                         world.docks.containsKey(it) || world.airportTiles.containsKey(it) || world.buoys.containsKey(it)
                 } ?: ground
@@ -1529,7 +1537,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 }
                 when (tool) {
                     Tool.Inspect -> {
-                        val key = vehicleAt(world, view, moving(runner), at.screenX, at.screenY, mapSize.width, mapSize.height)
+                        val key = vehicleAt(world, view, moving(runner), at.screenX, at.screenY, cards.mapSize.width, cards.mapSize.height)
                         cards.open(when {
                             key != NO_VEHICLE && key >= 0 -> Selection.Train(key / 256)
                             key != NO_VEHICLE && VehicleView.craft(key, VehicleView.SHIP) >= 0 -> Selection.Ship(VehicleView.craft(key, VehicleView.SHIP))
@@ -1688,7 +1696,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
     BoxWithConstraints(Modifier.fillMaxSize().then(watchPointer)) {
         val layout = screenLayout(maxWidth, maxHeight)
         val edgeScroll = rememberUpdatedState(settings.edgeScroll && isDesktop(maxWidth, maxHeight))
-        val edgeZone = with(LocalDensity.current) { EDGE_ZONE.dp.toPx() }
+        val edgeZone = rememberUpdatedState(with(LocalDensity.current) { EDGE_ZONE.dp.toPx() })
         // A buying list takes up to a good share of an upright screen; on a short one, whatever its card has left.
         val listHeight = if (layout.short) maxHeight else (maxHeight * 0.42f).coerceIn(160.dp, 400.dp)
         val gap = if (layout.compact) 6.dp else 10.dp
@@ -1697,7 +1705,6 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         cards.mapSize = androidx.compose.ui.geometry.Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         cards.density = LocalDensity.current.density
         cards.listHeight = listHeight
-        val mapSize = cards.mapSize
 
         val mapDescription = stringResource(Res.string.map_description)
         val showPriority = settings.priority || tool == Tool.PriorityTrack || tool == Tool.PriorityRoad
@@ -1753,7 +1760,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 }
             },
         ) }
-        HoverTip(runner, world, view, hover, mapSize, tool, { if (editor || me < 0) null else commandAt(it) }, money, Modifier.matchParentSize())
+        HoverTip(runner, world, view, hover, cards.mapSize, tool, { if (editor || me < 0) null else commandAt(it) }, money, Modifier.matchParentSize())
 
         // Keep the buttons and readings on separate lines when one row would crowd them.
         val twoLines = maxWidth < (if (onChat != null) 760.dp else 680.dp)
@@ -1885,16 +1892,16 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
 
         // Moves the gamepad's cursor, and the map under it past the edges.
         fun moveCursor(c: androidx.compose.ui.geometry.Offset, dx: Float, dy: Float) {
-            val r = cursorMove(c.x, c.y, dx, dy, mapSize.width, mapSize.height, CURSOR_MARGIN * minOf(mapSize.width, mapSize.height))
+            val r = cursorMove(c.x, c.y, dx, dy, cards.mapSize.width, cards.mapSize.height, CURSOR_MARGIN * minOf(cards.mapSize.width, cards.mapSize.height))
             if (r[2] != 0f || r[3] != 0f) view.pan(r[2], r[3])
             Gamepad.cursor.value = androidx.compose.ui.geometry.Offset(r[0], r[1])
             Gamepad.map?.moved()
         }
         // The cursor stays on the map when it changes size, as on turning the screen.
-        LaunchedEffect(mapSize) {
+        LaunchedEffect(cards.mapSize) {
             val c = Gamepad.cursor.value
-            if (!c.isSpecified || mapSize.width <= 0f) return@LaunchedEffect
-            val to = clampCursor(c, mapSize.width, mapSize.height, CURSOR_MARGIN * minOf(mapSize.width, mapSize.height))
+            if (!c.isSpecified || cards.mapSize.width <= 0f) return@LaunchedEffect
+            val to = clampCursor(c, cards.mapSize.width, cards.mapSize.height, CURSOR_MARGIN * minOf(cards.mapSize.width, cards.mapSize.height))
             if (to != c) {
                 Gamepad.cursor.value = to
                 Gamepad.map?.moved()
@@ -1940,8 +1947,8 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             if (action.speed >= 0) {
                 return runner.remote == null && !editor && clock.pick(action.speed)
             }
-            val w = mapSize.width
-            val h = mapSize.height
+            val w = cards.mapSize.width
+            val h = cards.mapSize.height
             when (action) {
                 KeyAction.Pause -> {
                     if (runner.remote != null || editor) return false
@@ -1981,7 +1988,8 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             }
             return true
         }
-        val keyHandler = rememberUpdatedState<(KeyAction) -> Boolean>(::onKey)
+        // A lambda, as two references to a local function count as equal and the first one would be kept.
+        val keyHandler = rememberUpdatedState<(KeyAction) -> Boolean> { onKey(it) }
         DisposableEffect(Unit) {
             val handler: (KeyAction) -> Boolean = { keyHandler.value(it) }
             KeyInput.game = handler
@@ -2000,7 +2008,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 last = t
                 val held = KeyInput.held
                 if (held.isNotEmpty() && !KeyInput.windowOpen) {
-                    val step = KEY_PAN * minOf(mapSize.width, mapSize.height) * dt
+                    val step = KEY_PAN * minOf(cards.mapSize.width, cards.mapSize.height) * dt
                     var dx = 0f
                     var dy = 0f
                     if (KeyAction.PanUp in held) dy += step
@@ -2011,16 +2019,16 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                 }
                 val at = pointer[0]
                 if (edgeScroll.value && at.isSpecified && !KeyInput.windowOpen) {
-                    val step = KEY_PAN * minOf(mapSize.width, mapSize.height) * dt
-                    val dx = if (at.x < edgeZone) step else if (at.x > mapSize.width - edgeZone) -step else 0f
-                    val dy = if (at.y < edgeZone) step else if (at.y > mapSize.height - edgeZone) -step else 0f
+                    val step = KEY_PAN * minOf(cards.mapSize.width, cards.mapSize.height) * dt
+                    val dx = if (at.x < edgeZone.value) step else if (at.x > cards.mapSize.width - edgeZone.value) -step else 0f
+                    val dy = if (at.y < edgeZone.value) step else if (at.y > cards.mapSize.height - edgeZone.value) -step else 0f
                     if (dx != 0f || dy != 0f) view.pan(dx, dy)
                 }
-                if (Gamepad.shown.value && KeyInput.cursorMode && mapSize.width > 0f) {
+                if (Gamepad.shown.value && KeyInput.cursorMode && cards.mapSize.width > 0f) {
                     val c = Gamepad.cursor.value
-                    if (!c.isSpecified) Gamepad.cursor.value = androidx.compose.ui.geometry.Offset(mapSize.width / 2, mapSize.height / 2)
+                    if (!c.isSpecified) Gamepad.cursor.value = androidx.compose.ui.geometry.Offset(cards.mapSize.width / 2, cards.mapSize.height / 2)
                     else {
-                        val d = stickMove(Gamepad.leftX, Gamepad.leftY, CURSOR_SPEED * minOf(mapSize.width, mapSize.height), dt)
+                        val d = stickMove(Gamepad.leftX, Gamepad.leftY, CURSOR_SPEED * minOf(cards.mapSize.width, cards.mapSize.height), dt)
                         if (d != androidx.compose.ui.geometry.Offset.Zero) moveCursor(c, d.x, d.y)
                     }
                     hover.value = Gamepad.cursor.value
@@ -2220,7 +2228,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
         if (minimap) {
             DisposableEffect(windows) { onDispose { windows.letGo("minimap") } }
             Minimap(
-                runner, world, view, mapSize, overviewOptions, onMap = { windows.open(Win.Map) }, onHide = { settings.minimap = false; settings.save() },
+                runner, world, view, cards.mapSize, overviewOptions, onMap = { windows.open(Win.Map) }, onHide = { settings.minimap = false; settings.save() },
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .windowInsetsPadding(safe.only(WindowInsetsSides.Start + WindowInsetsSides.Bottom))

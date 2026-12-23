@@ -164,4 +164,25 @@ class KeyMapTest {
             KeyInput.typing = 0
         }
     }
+
+    @Test
+    fun escClosesAWindowFromItsField() {
+        var closed = 0
+        var left = 0
+        val close = androidx.compose.runtime.mutableStateOf<() -> Unit>({ closed++ })
+        KeyInput.focusRoot = { left++ }
+        KeyInput.opened(close)
+        KeyInput.typing = 1
+        try {
+            assertTrue(!KeyInput.pad(KeyAction.Pause))
+            assertEquals(0, closed)
+            assertTrue(KeyInput.pad(KeyAction.Close))
+            assertEquals(1, closed)
+            assertEquals(0, left)
+        } finally {
+            KeyInput.closed(close)
+            KeyInput.focusRoot = null
+            KeyInput.typing = 0
+        }
+    }
 }
