@@ -89,7 +89,7 @@ fun RenameField(what: Int, id: Int, name: String, taken: List<String>, send: (Co
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // A keyboard's Enter doesn't reach the field's own action.
         Box(Modifier.weight(1f).onPreviewKeyEvent { if (it.key == Key.Enter && it.type == KeyEventType.KeyDown) { rename(); true } else false }) {
-            Field(text, stringResource(Res.string.column_name), { text = it.take(2 * if (what == Named.TOWN) TOWN_NAME_MOST else PLACE_NAME_MOST) }, onDone = ::rename)
+            Field(text, stringResource(Res.string.column_name), { text = it.take(2 * if (what == Named.TOWN) TOWN_NAME_MOST else PLACE_NAME_MOST) }, ready = true, onDone = ::rename)
         }
         ActionButton(stringResource(Res.string.rename), enabled = wanted() != null, strong = true, onClick = ::rename)
     }

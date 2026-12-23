@@ -603,7 +603,7 @@ private fun NameWindow(
     }
     val clean = SavedGames.clean(typed)
     Window(title, onClose, Glyph.Save) {
-        Field(typed, stringResource(Res.string.save_name), { typed = it.take(SavedGames.TITLE_MOST) }, onDone = { done() })
+        Field(typed, stringResource(Res.string.save_name), { typed = it.take(SavedGames.TITLE_MOST) }, ready = true, onDone = { done() })
         warning(clean)?.let { Text(it, color = c.bad, style = KitType.Body) }
         WindowActions {
             WindowAction(stringResource(Res.string.cancel), onClick = onClose)

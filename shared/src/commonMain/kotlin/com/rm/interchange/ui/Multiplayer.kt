@@ -30,7 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -84,12 +88,16 @@ private fun megabytes(bytes: Long): String {
     return "${tenths / 10}.${tenths % 10}"
 }
 
-/** A text box in the game's colours. */
+/** A text box in the game's colours. With [ready], on desktop it's typed in from the start, over what's there. */
 @Composable
-internal fun Field(value: String, label: String, onChange: (String) -> Unit, secret: Boolean = false, keyboard: KeyboardType = KeyboardType.Text, onDone: (() -> Unit)? = null) {
+internal fun Field(value: String, label: String, onChange: (String) -> Unit, secret: Boolean = false, keyboard: KeyboardType = KeyboardType.Text, ready: Boolean = false, onDone: (() -> Unit)? = null) {
     val c = LocalColors.current
+    val typeNow = ready && desktopUi()
+    val focus = remember { FocusRequester() }
+    var typed by remember { mutableStateOf(TextFieldValue(value, if (typeNow) TextRange(0, value.length) else TextRange.Zero)) }
+    LaunchedEffect(Unit) { if (typeNow) runCatching { focus.requestFocus() } }
     OutlinedTextField(
-        value, onChange, label = { Text(label) }, singleLine = true,
+        typed.copy(text = value), { typed = it; if (it.text != value) onChange(it.text) }, label = { Text(label) }, singleLine = true,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboard, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default),
         keyboardActions = KeyboardActions(onDone = onDone?.let { done -> { done() } }),
@@ -97,7 +105,7 @@ internal fun Field(value: String, label: String, onChange: (String) -> Unit, sec
             focusedTextColor = c.text, unfocusedTextColor = c.text, focusedBorderColor = c.lit, unfocusedBorderColor = c.chromeEdge,
             focusedLabelColor = c.text, unfocusedLabelColor = c.textDim, cursorColor = c.text,
         ),
-        modifier = Modifier.fillMaxWidth().typing(),
+        modifier = Modifier.fillMaxWidth().focusRequester(focus).typing(),
     )
 }
 
