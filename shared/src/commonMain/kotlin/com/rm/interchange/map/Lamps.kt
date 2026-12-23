@@ -42,7 +42,7 @@ internal fun DrawScope.lampsOf(world: World, view: View, spans: List<SpanView>, 
     val here = height(x, y)
     val low = deck < 0f
     if (VehicleView.craft(key, VehicleView.SHIP) >= 0) {
-        lampItems += LampItem(lamp(view, x, y, here + 1.6f, 0.14f, WHITE, 0.01f, low), item)
+        lampItems += LampItem(lamp(view, x, y, here + 1.0f, 0.14f, WHITE, 0.01f, low), item)
         lampItems += LampItem(lamp(view, x - dx * nose * 0.8f, y - dy * nose * 0.8f, here + 0.6f, 0.1f, RED, 0.01f, low), item)
         return
     }
@@ -80,12 +80,12 @@ internal fun DrawScope.lampsOf(world: World, view: View, spans: List<SpanView>, 
     )
 }
 
-/** An aircraft's lights in the air: red on its left wing, green on its right and white at the nose. */
-internal fun DrawScope.flyingLamps(world: World, view: View, items: ArrayList<FloatArray>, x: Float, y: Float, angle: Float, length: Float, up: Float) {
+/** An aircraft's lights in the air: red on its left wing, green on its right and white at the nose. [up] is its height from sea level, in steps. */
+internal fun DrawScope.flyingLamps(view: View, items: ArrayList<FloatArray>, x: Float, y: Float, angle: Float, length: Float, up: Float) {
     val a = angle * PI.toFloat() / 4
     val dx = cos(a)
     val dy = sin(a)
-    val h = groundHeight(world, x, y) + up
+    val h = up + 0.3f
     val r = length * 0.42f
     fun put(px: Float, py: Float, colour: FloatArray) {
         items += lamp(view, px, py, h, 0.12f, colour, FLYING_LAMPS, false)

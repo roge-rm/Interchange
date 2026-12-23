@@ -398,7 +398,7 @@ internal fun DrawScope.drawMoving(world: World, view: View, sheets: Sheets, movi
         if (v.flying(i)) {
             val fly = sheets.flyingCell(v.sprite(i), h16).toFloat()
             add(items, world, view, x, y, fly, FLYING_DEPTH, v.sprite(i), v.deck(i))
-            if (lamps) flyingLamps(world, view, items, x, y, angle, v.length(i), v.deck(i))
+            if (lamps) flyingLamps(view, items, x, y, angle, v.length(i), v.deck(i))
             add(items, world, view, x + SUN_X * v.deck(i), y + SUN_Y * v.deck(i), fly, -0.4f, v.sprite(i), shadow = true)
             continue
         }
