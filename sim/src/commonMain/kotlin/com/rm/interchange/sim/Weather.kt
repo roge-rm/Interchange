@@ -106,16 +106,26 @@ fun skyAt(region: Region, year: Int, doy: Int, anomaly: Int, fronts: List<Front>
             continue
         }
         t += f.warmth * f.side(x, y) * r / 256
-        var add = f.strength * r / 256
-        // Showers fall in cells, some places soaked and others missed.
-        if (f.kind == Front.SHOWERS) add = if (cellDice(x / 3, y / 3, f.x xor f.y) < 100) add * 5 / 2 else 0
+        val add = f.falls(r, x, y)
         p += add
         if (f.freezing) freezingShare += add
     }
-    // Hills wring more out of the air.
-    if (p > 0) p = p * (16 + h.coerceAtLeast(0)) / 16
-    return Sky(t, p, freezingShare * 2 > p && t in -40..5, fog)
+    p = wrung(p, h)
+    return Sky(t, p, freezes(p, freezingShare, t), fog)
 }
+
+/** What front [this] drops on tile ([x], [y]) where [r] of its strength reaches. */
+private fun Front.falls(r: Int, x: Int, y: Int): Int {
+    val add = strength * r / 256
+    // Showers fall in cells, some places soaked and others missed.
+    return if (kind != Front.SHOWERS) add else if (cellDice(x / 3, y / 3, this.x xor this.y) < 100) add * 5 / 2 else 0
+}
+
+/** Precipitation [p] at height [h]: hills wring more out of the air. */
+private fun wrung(p: Int, h: Int): Int = if (p > 0) p * (16 + h.coerceAtLeast(0)) / 16 else p
+
+/** Whether precipitation [p], [share] of it from fronts with freezing rain, freezes where it lands at temperature [t]. */
+private fun freezes(p: Int, share: Int, t: Int): Boolean = share * 2 > p && t in -40..5
 
 /** A number from 0 to 255 for cell ([x], [y]) and [salt], the same every time. */
 internal fun cellDice(x: Int, y: Int, salt: Int): Int {
@@ -124,11 +134,11 @@ internal fun cellDice(x: Int, y: Int, salt: Int): Int {
     return (h xor (h ushr 16)) and 255
 }
 
-/** Rounds [hundredths] to whole units, up or down by tile ([x], [y])'s dice for the day [salt] stands for, so small daily amounts still add up. */
-private fun ditherBy(hundredths: Int, x: Int, y: Int, salt: Int): Int {
+/** Rounds [hundredths] to whole units, up or down by [dice], a tile's [cellDice] for the day, so small daily amounts still add up. */
+private fun ditherBy(hundredths: Int, dice: Int): Int {
     if (hundredths <= 0) return 0
     val whole = hundredths / 100
-    return whole + if (cellDice(x, y, salt) * 100 / 256 < hundredths % 100) 1 else 0
+    return whole + if (dice * 100 / 256 < hundredths % 100) 1 else 0
 }
 
 /** The mean height of tile ([x], [y])'s corners, in steps. */
@@ -334,39 +344,62 @@ private fun World.tileWeather(year: Int, doy: Int, today: Int) {
     val plows = year >= PLOW_YEAR
     val spring = doy in 50..140
     val salt = today * 31 + seedBits
-    fun dither(hundredths: Int, x: Int, y: Int) = ditherBy(hundredths, x, y, salt)
     val cover = fenceCover()
     val wind = w.wind
     val priority = priorityRoad.isNotEmpty()
+    // Looking a tile up in these makes an object of its number, so they're only asked when they hold something.
+    val dug = canals.isNotEmpty() || locks.isNotEmpty()
+    val roofed = sheds.isNotEmpty()
+    // The day's part of [skyAt]'s temperature, the same for every tile. The rest of it is worked out in the loop, without a [Sky] for each tile.
+    val air = Climate.normal(region, year, doy) + w.anomaly + Climate.BASE_HEIGHT * Climate.LAPSE
     val bands = Workers.threads * 4
     val slides = Array(bands) { ArrayList<Int>() }
     parallelBandsIndexed(height, bands) { band, from, until ->
         for (y in from until until) {
-            // Only the fronts that reach this row.
-            val near = fronts.filter { f -> kotlin.math.abs(y * 256L + 128 - f.y) < f.radius * 256L }
+            // Only the fronts that reach this row; fog doesn't touch the ground.
+            val near = fronts.filter { f -> f.kind != Front.FOG && kotlin.math.abs(y * 256L + 128 - f.y) < f.radius * 256L }
+            val rowAir = air + (y - height / 2) * Climate.NORTH_SOUTH / height
             for (x in 0 until width) {
                 val i = index(x, y)
-                val h = tileHeight(x, y)
-                val sky = skyAt(region, year, doy, w.anomaly, near, height, x, y, h)
-                val t = sky.temperature
-                val p = sky.precipitation
+                // Its corners' heights: the back two, then the front two.
+                val at = corner(x, y)
+                val c0 = corners[at].toInt()
+                val c1 = corners[at + 1].toInt()
+                val c2 = corners[at + width + 1].toInt()
+                val c3 = corners[at + width + 2].toInt()
+                val h = (c0 + c1 + c2 + c3) / 4
+                val southward = c0 + c1 - c2 - c3
+                var t = rowAir - h * Climate.LAPSE
+                var p = 0
+                var freezingShare = 0
+                for (k in near.indices) {
+                    val f = near[k]
+                    val r = f.reach(x, y)
+                    if (r == 0) continue
+                    t += f.warmth * f.side(x, y) * r / 256
+                    val add = f.falls(r, x, y)
+                    p += add
+                    if (f.freezing) freezingShare += add
+                }
+                p = wrung(p, h)
+                val dice = cellDice(x, y, salt)
                 var snow = u(w.snow[i])
                 var ice = u(w.ice[i])
                 var wet = u(w.wet[i])
                 var frost = u(w.frost[i])
                 // Canals and locks freeze as the lakes do.
-                if (isWater(x, y) || canals.contains(i) || locks.containsKey(i)) {
+                if ((c0 == 0 && c1 == 0 && c2 == 0 && c3 == 0) || (dug && (canals.contains(i) || locks.containsKey(i)))) {
                     val far = shore[i].toInt()
                     if (t < 0) {
                         // Thickening slows as it gets thicker, under snow and out from the shore.
                         val grow = -t * 30 / (ice + 3) * 10 / (10 + snow) * 3 / (3 + far)
-                        ice = minOf(250, ice + dither(minOf(grow, 400), x, y))
+                        ice = minOf(250, ice + ditherBy(minOf(grow, 400), dice))
                     } else if (ice > 0) {
-                        ice = maxOf(0, ice - dither(t * 15 + 100, x, y))
+                        ice = maxOf(0, ice - ditherBy(t * 15 + 100, dice))
                     }
                     snow = if (ice >= 5) {
-                        var s = snow + (if (t <= 0) dither(p, x, y) else 0)
-                        if (t > 0) s -= dither(t * 15 + p / 2, x, y)
+                        var s = snow + (if (t <= 0) ditherBy(p, dice) else 0)
+                        if (t > 0) s -= ditherBy(t * 15 + p / 2, dice)
                         s.coerceIn(0, 250)
                     } else 0
                     w.ice[i] = ice.toByte(); w.snow[i] = snow.toByte()
@@ -375,36 +408,36 @@ private fun World.tileWeather(year: Int, doy: Int, today: Int) {
                 val melted: Int
                 if (t <= 0) {
                     // Colder snow is fluffier; wet snow near freezing lies thinner.
-                    snow += dither(if (t < -100) p * 3 / 2 else if (t > DRY_SNOW) p / 2 else p, x, y)
+                    snow += ditherBy(if (t < -100) p * 3 / 2 else if (t > DRY_SNOW) p / 2 else p, dice)
                     // The spring sun melts it off slopes facing south a little even below zero.
-                    melted = if (spring && t > -50 && facesSouth(x, y)) minOf(snow, dither(40, x, y)) else 0
+                    melted = if (spring && t > -50 && southward > 0) minOf(snow, ditherBy(40, dice)) else 0
                 } else {
                     var m = t * 13 + p / 2
-                    if (facesSouth(x, y)) m = m * 3 / 2 else if (facesNorth(x, y)) m = m * 3 / 5
-                    melted = minOf(snow, dither(m, x, y))
+                    if (southward > 0) m = m * 3 / 2 else if (southward < 0) m = m * 3 / 5
+                    melted = minOf(snow, ditherBy(m, dice))
                 }
                 snow -= melted
                 // It settles a little each day, wet snow faster.
-                snow -= dither(snow * (if (t > DRY_SNOW) 15 else 5), x, y)
-                if (t > 0) wet += dither(p, x, y)
+                snow -= ditherBy(snow * (if (t > DRY_SNOW) 15 else 5), dice)
+                if (t > 0) wet += ditherBy(p, dice)
                 wet += melted * 3
                 if (frost == 0) wet -= wet / 12
-                if (t > 0) wet -= dither(t * 3 + 50, x, y)
+                if (t > 0) wet -= ditherBy(t * 3 + 50, dice)
                 if (t < 0) {
-                    frost += dither(-t * 120 / (frost + 10) * 20 / (20 + snow), x, y)
+                    frost += ditherBy(-t * 120 / (frost + 10) * 20 / (20 + snow), dice)
                 } else if (frost > 0) {
-                    frost -= dither(t * 20 + 50, x, y)
+                    frost -= ditherBy(t * 20 + 50, dice)
                 }
-                if (sky.freezing) ice += dither(p, x, y)
+                if (freezes(p, freezingShare, t)) ice += ditherBy(p, dice)
                 else if (t in -60..-1 && wet > 80 && snow < 2) ice += 1
-                if (t > 0) ice -= dither(t * 10 + 200, x, y) else ice -= dither(30, x, y)
+                if (t > 0) ice -= ditherBy(t * 10 + 200, dice) else ice -= ditherBy(30, dice)
                 // Wind drifts dry snow onto open track, unless a snow fence or trees nearby catch it; wet snow near freezing doesn't drift.
                 if (track[i].toInt() != 0 && wind >= DRIFT_WIND && t <= DRY_SNOW && !cover[i] && !sheltered(x, y)) {
-                    if (p > 0) snow += dither(p * (wind - DRIFT_WIND + 10) / 15, x, y)
-                    else if (wind >= BLOWING_WIND && snow < 40) snow += dither((wind - BLOWING_WIND + 5) * 12, x, y)
+                    if (p > 0) snow += ditherBy(p * (wind - DRIFT_WIND + 10) / 15, dice)
+                    else if (wind >= BLOWING_WIND && snow < 40) snow += ditherBy((wind - BLOWING_WIND + 5) * 12, dice)
                 }
                 // Deep snow on steep high ground lets go in a thaw or under heavy snow.
-                if (snow >= AVALANCHE_SNOW && tileHeight(x, y) >= AVALANCHE_HEIGHT && !isFlat(x, y) && (t > 0 || p >= 1500) && cellDice(x, y, salt + 9) < 6) slides[band] += i
+                if (snow >= AVALANCHE_SNOW && h >= AVALANCHE_HEIGHT && !isFlat(x, y) && (t > 0 || p >= 1500) && cellDice(x, y, salt + 9) < 6) slides[band] += i
                 // Roads cleared some days after the snow stops, or while it's still falling once it's deep, by plow, or rolled flat before.
                 // Towns do their own and any left without an owner; the province does companies' roads, less often.
                 if (road[i].toInt() != 0 && snow > 2 && (p == 0 || snow >= DEEP_ROAD_SNOW)) {
@@ -413,7 +446,7 @@ private fun World.tileWeather(year: Int, doy: Int, today: Int) {
                     val busy = if (owned) (if (priority && priorityRoadAt(i)) PRIORITY_PLOW else COUNTRY_PLOW) else if (town != null && town.population > 5000) 128 else 70
                     if (cellDice(x, y, salt + 7) < busy) snow = if (plows) 2 else snow * 2 / 3
                 }
-                if (sheds.contains(i)) snow = 0
+                if (roofed && sheds.contains(i)) snow = 0
                 w.snow[i] = snow.coerceIn(0, 250).toByte()
                 w.ice[i] = ice.coerceIn(0, 250).toByte()
                 w.wet[i] = wet.coerceIn(0, 250).toByte()
@@ -515,8 +548,6 @@ const val SHED_COST = 3_000L
 
 
 /** Whether tile ([x], [y]) slopes down towards the south, the bottom of the map. */
-private fun World.facesSouth(x: Int, y: Int) = heightAt(x, y) + heightAt(x + 1, y) > heightAt(x, y + 1) + heightAt(x + 1, y + 1)
-private fun World.facesNorth(x: Int, y: Int) = heightAt(x, y) + heightAt(x + 1, y) < heightAt(x, y + 1) + heightAt(x + 1, y + 1)
 
 /** How snow, ice and mud look on tile [i], in steps, for knowing when to draw a chunk again. */
 fun World.weatherLook(i: Int): Int {

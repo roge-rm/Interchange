@@ -1,5 +1,6 @@
 package com.rm.interchange.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +64,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.isSpecified
 import com.rm.interchange.map.LoadingLook
+import com.rm.interchange.map.LoadingTrain
+import com.rm.interchange.map.drawLoadingCover
 import com.rm.interchange.map.Pick
 import com.rm.interchange.map.LandPainter
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -1102,11 +1107,33 @@ private fun Playing(runner: GameThread, sheets: Sheets, settings: Settings, kept
     }
     val w = world
     if (w == null) {
-        Box(Modifier.fillMaxSize().background(LocalColors.current.page))
+        MakingMap()
         return
     }
     key(runner, w) { CompositionLocalProvider(LocalCargo provides remember(w.roster, w.cargoCount) { cargoInPlay(w) }) { GameScreen(runner, w, sheets, settings, kept, windows, lent, pick, copyPick, onMenu, goTo, showVehicle, onChat, chatUnread, onWindowKey) } }
 }
+
+/** The loading train standing at the start of its track while a new game's map is made. A loaded game is ready before it shows. */
+@Composable
+private fun MakingMap() {
+    val c = LocalColors.current
+    val measurer = rememberCappedMeasurer()
+    val label = stringResource(Res.string.loading_making)
+    val look = remember(c) { mapLoading(c) }
+    val train = remember { LoadingTrain() }
+    val millis by produceState(0L) {
+        val from = withFrameMillis { it }
+        while (true) withFrameMillis { value = it - from }
+    }
+    Canvas(Modifier.fillMaxSize().background(c.page)) {
+        if (millis > MAKING_SHOWS) drawLoadingCover(1f, c.page, look, train, measurer, label, millis)
+    }
+}
+
+/** Milliseconds a map can take to make before the loading train shows. */
+private const val MAKING_SHOWS = 300L
+
+private fun mapLoading(c: Colors) = LoadingLook(rail = c.textDim, train = c.accent, trim = c.text, text = c.textDim, style = KitType.Dim)
 
 @Composable
 private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, settings: Settings, kept: KeptView, windows: OpenWindows, lent: MutableState<GameCards?>, pick: MapPick?, copyPick: MutableState<CopyPick?>, onMenu: () -> Unit, goTo: MutableState<Pair<Float, Float>?>, showVehicle: MutableState<ShowVehicle?>, onChat: (() -> Unit)?, chatUnread: Boolean, onWindowKey: (KeyAction) -> Boolean) {
@@ -1737,7 +1764,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             ),
             label = dragAt?.takeIf { dragText != null }?.let { at -> { drawDragLabel(world, view, measurer, dragText!!, shortOf, at) } },
             page = c.page,
-            loading = remember(c) { LoadingLook(rail = c.textDim, train = c.accent, trim = c.text, text = c.textDim, style = KitType.Dim) },
+            loading = remember(c) { mapLoading(c) },
             onSharp = { mapSharp.value = true },
             onHover = { hover.value = it },
             // A phone's full map covers this one.
