@@ -378,8 +378,10 @@ class DepotView(val tile: Int, val edge: Int, val id: Int = -1, val wired: Boole
 /** A signal as the screen shows it: where, which way and whether it shows red. */
 class SignalView(val tile: Int, val piece: Int, val facing: Int, val red: Boolean, val kind: Int = Signals.TWO_WAY)
 
-/** A bridge or tunnel as the screen shows it, [maglev] for guideway, [tube] for tube (a tunnel for tube is a bore between flat heads). */
-class SpanView(val tunnel: Boolean, val style: Int, val x0: Int, val y0: Int, val x1: Int, val y1: Int, val height: Int, val maglev: Boolean = false, val tube: Boolean = false)
+/** A bridge or tunnel as the screen shows it, [maglev] for guideway, [tube] for tube (a tunnel for tube is a bore between flat heads), [roadKind] for a road one, as [Span] has it. */
+class SpanView(val tunnel: Boolean, val style: Int, val x0: Int, val y0: Int, val x1: Int, val y1: Int, val height: Int, val maglev: Boolean = false, val tube: Boolean = false, val roadKind: Int = -1) {
+    val road get() = roadKind >= 0
+}
 
 /** A town as the screen shows it: its name over the map at its middle, and how big it is. */
 class TownView(val id: Int, val name: String, val x: Int, val y: Int, val population: Int, val houses: Int)
@@ -539,11 +541,13 @@ fun World.view(company: Int = 0, withReserved: Boolean = false, withNetwork: Boo
     // Road vehicles, each a single car, keyed below zero.
     for (v in roadVehicles) {
         if (v == null || v.inDepot) continue
+        val span = roadSpanOf(v.at)
+        if (span != null && span.tunnel) continue
         val p = roadPosition(v)
         val tile = roadStepTile(v.at)
         val x = tile % width
         val y = tile / width
-        val rise = edgeHeight(x, y, 0, roadStepExit(v.at)) - edgeHeight(x, y, 0, roadStepEntry(v.at))
+        val rise = if (span != null) 0 else edgeHeight(x, y, 0, roadStepExit(v.at)) - edgeHeight(x, y, 0, roadStepEntry(v.at))
         cars += VehicleView.key(VehicleView.ROAD, v.id).toFloat()
         cars += p[0]
         cars += p[1]
@@ -551,7 +555,7 @@ fun World.view(company: Int = 0, withReserved: Boolean = false, withNetwork: Boo
         cars += v.info.sprite.toFloat()
         cars += rise.coerceIn(-1, 1).toFloat()
         cars += v.info.length / 16f
-        cars += -1f
+        cars += span?.height?.toFloat() ?: -1f
         cars += p[3]
     }
     for (v in ships) {
@@ -659,7 +663,7 @@ fun World.view(company: Int = 0, withReserved: Boolean = false, withNetwork: Boo
     return WorldView(VehicleView(tick, cars.toFloatArray(), wrecks), trainViews, stationViews, signalViews, depotViews, townViews, payments.filter { it.company == company }, news.toList(),
         companies.getOrNull(company)?.let { c -> CompanyView(c.money, c.loan, maxLoan(), c.thisYear.copyOf(), c.lastYear.copyOf(), c.history.map { it.copyOf() }, c.upkeep, c.autorenew, c.renewMonths, c.renewFloor, c.upgrade, priorityCount(c.id), priorityMonth(c.id)) }, tick, weatherView(),
         stations.filterNotNull().filter { it.waypoint }.flatMap { it.tiles }.toIntArray(),
-        spans.filterNotNull().map { SpanView(it.tunnel, it.style, it.x0, it.y0, it.x1, it.y1, it.height, maglevSpan(it), spanKind(it) == TrackKind.TUBE) },
+        spans.filterNotNull().map { SpanView(it.tunnel, it.style, it.x0, it.y0, it.x1, it.y1, it.height, maglevSpan(it), spanKind(it) == TrackKind.TUBE, it.roadKind) },
         sheds.toIntArray(), fences.toIntArray(),
         roadVehicles.filterNotNull().map { v ->
             val c = v.carries
@@ -670,7 +674,7 @@ fun World.view(company: Int = 0, withReserved: Boolean = false, withNetwork: Boo
                 v.profitThisYear, v.profitLastYear, (workDay - v.built).coerceAtLeast(0) / 365, v.reliability / 100, v.brokenFor > 0 && !v.slid, v.slid,
                 v.service, v.servicing, v.tires, v.seasonalTires, price(v.price) - roadValue(v),
                 owner = v.owner, wrecked = v.wreckedFor > 0, number = v.number,
-                at = if (v.waiting > 0 && !v.inDepot) roadStops[roadStepTile(v.at)] ?: -1 else -1,
+                at = if (v.waiting > 0 && !v.inDepot) roadStopAt(v.at) else -1,
                 x = rx, y = ry, shared = v.shared, gap = v.gap, group = v.group,
                 value = roadValue(v), nextService = nextService(v.service, v.serviced), renewOff = v.renewOff,
                 serviceId = serviceOf(v)?.key ?: -1, late = v.late,

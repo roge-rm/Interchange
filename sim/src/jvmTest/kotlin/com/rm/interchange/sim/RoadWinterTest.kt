@@ -93,7 +93,7 @@ class RoadWinterTest {
         val clear = w.index(20, 20)
         val deep = w.index(21, 20)
         w.weather.snow[deep] = 80
-        assertEquals(w.roadLimit(v, clear), w.roadLimit(v, deep))
+        assertEquals(w.roadLimit(v, roadStep(clear, Track.XM, Track.XP)), w.roadLimit(v, roadStep(deep, Track.XM, Track.XP)))
     }
 
     @Test

@@ -262,7 +262,7 @@ class RouteIdeas(private val world: World, private val company: Int) {
         for (y in t.y - STOP_REACH..t.y + STOP_REACH) for (x in t.x - STOP_REACH..t.x + STOP_REACH) {
             if (!inside(x, y)) continue
             val i = index(x, y)
-            if (!straightEdges(laid[i] ?: roadEdges(i)) || track[i].toInt() != 0 || roadStops.containsKey(i) || depotTiles.containsKey(i) || !isFlat(x, y)) continue
+            if (!straightEdges(laid[i] ?: roadEdges(i)) || track[i].toInt() != 0 || roadStops.containsKey(i) || depotTiles.containsKey(i) || spanHeads.containsKey(i) || !isFlat(x, y)) continue
             if (roadEdges(i) != 0 && roadOwner[i].toInt().let { it >= 0 && it != c.id } || townRefuses(c, x, y)) continue
             if (other >= 0 && chebyshev(x, y, other % width, other / width) <= 1) continue
             spots += i to peopleBy(i, other)

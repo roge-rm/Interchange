@@ -177,12 +177,12 @@ internal fun World.blockingNow(company: Int): Set<Int> {
     }
     for (u in roadVehicles) {
         if (u == null || u.owner != company || u.brokenFor <= 0 || u.inDepot || u.slid) continue
-        val tile = roadStepTile(u.at)
+        val place = roadPlace(u.at)
         // Held on the same tile going the same way, or on the next one back about to come in.
         val behind = roadVehicles.any { v ->
             v != null && v !== u && v.owner == company && !v.inDepot && v.running && v.speed == 0 && v.waiting == 0 && v.brokenFor == 0 &&
-                if (roadStepTile(v.at) == tile) roadStepExit(v.at) == roadStepExit(u.at)
-                else roadAcross(roadStepTile(v.at), roadStepExit(v.at)) == tile && roadStepEntry(u.at) == Track.opposite(roadStepExit(v.at))
+                if (roadPlace(v.at) == place) roadStepExit(v.at) == roadStepExit(u.at)
+                else roadPlaceAfter(v.at) == place && roadStepEntry(u.at) == Track.opposite(roadStepExit(v.at))
         }
         if (behind) out += vehicleRef(u)
     }

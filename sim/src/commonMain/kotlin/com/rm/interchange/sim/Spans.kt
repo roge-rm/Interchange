@@ -30,6 +30,9 @@ class Span(
 ) {
     /** Wired for electric engines. */
     var wired = false
+    /** The road it carries, as [World.roadKind] has it: surface, one-way and tram rails. -1 for one with track. */
+    var roadKind = -1
+    val road get() = roadKind >= 0
     /** The straight piece it runs along. */
     val axis get() = if (y0 == y1) Track.X else Track.Y
     val length get() = maxOf(kotlin.math.abs(x1 - x0), kotlin.math.abs(y1 - y0)) - 1
@@ -48,11 +51,14 @@ object Spans {
     /** What each tile between the heads costs, in dollars before inflation, and the fastest across, in km/h. */
     val COST = longArrayOf(1_500, 4_000, 6_000, 9_000)
     val SPEED = intArrayOf(60, 110, 200, 300)
+    /** The same for road ones, the cost before the road on it. */
+    val ROAD_COST = longArrayOf(1_000, 2_700, 4_000, 6_000)
+    val ROAD_SPEED = intArrayOf(40, 80, 110, 90)
 }
 
 /** The track pieces on [tile] at [level]: the ground's, or on level 1 the span's piece over or under it. */
 fun World.piecesAt(tile: Int, level: Int): Int =
-    if (level == 0) track[tile].toInt() else deck[tile]?.let { spans[it]?.axis } ?: 0
+    if (level == 0) track[tile].toInt() else deck[tile]?.let { spans[it] }?.takeIf { !it.road }?.axis ?: 0
 
 /** The tile and level across [edge] from [tile] at [level], packed as tile * 2 + level, or -1 off the map. */
 fun World.across(tile: Int, level: Int, edge: Int): Int {
@@ -116,8 +122,32 @@ fun World.bridgeRefusal(company: Company, c: Command.Bridge): Int {
     return if (cost < 0) (-cost).toInt() else if (company.money < cost) Refusal.MONEY else Refusal.NONE
 }
 
-/** What building [c] would cost, or less than 0 if it can't be built: minus its [Refusal]. */
-private fun World.bridgeSurvey(company: Company, c: Command.Bridge): Long {
+private fun Command.RoadBridge.asBridge() = Command.Bridge(company, x0, y0, x1, y1, style)
+
+/** What road bridge [c] would cost, or -1 if it can't be built. */
+fun World.roadBridgeCost(company: Company, c: Command.RoadBridge): Long = roadBridgeSurvey(company, c).coerceAtLeast(-1)
+
+private fun World.roadBridgeSurvey(company: Company, c: Command.RoadBridge): Long =
+    if (!surfaceOpen(c.surface)) -Refusal.NOT_YET.toLong() else bridgeSurvey(company, c.asBridge(), c.surface)
+
+/** Why [company] can't build road bridge [c], a [Refusal]; [Refusal.NONE] if it can. */
+fun World.roadBridgeRefusal(company: Company, c: Command.RoadBridge): Int {
+    val cost = roadBridgeSurvey(company, c)
+    return if (cost < 0) (-cost).toInt() else if (company.money < cost) Refusal.MONEY else Refusal.NONE
+}
+
+internal fun World.buildRoadBridge(company: Company, c: Command.RoadBridge) {
+    val cost = roadBridgeCost(company, c)
+    if (cost < 0 || company.money < cost) return
+    spend(company, Books.CONSTRUCTION, cost)
+    openRoad(company, bridgeSpan(company, c.asBridge()), c.surface)
+}
+
+/**
+ * What building [c] would cost, or less than 0 if it can't be built: minus its [Refusal]. With [surface], for a road
+ * bridge with that on it.
+ */
+private fun World.bridgeSurvey(company: Company, c: Command.Bridge, surface: Int = -1): Long {
     if (c.kind == TrackKind.TUBE && c.style == Spans.TUNNEL) return boreSurvey(company, c)
     val year = Calendar.year(startYear, day)
     if (c.style !in Spans.TRESTLE..Spans.CONCRETE || year < Spans.FROM[c.style]) return -Refusal.NOT_YET.toLong()
@@ -128,8 +158,11 @@ private fun World.bridgeSurvey(company: Company, c: Command.Bridge): Long {
     val len = maxOf(kotlin.math.abs(c.x1 - c.x0), kotlin.math.abs(c.y1 - c.y0)) - 1
     if (len < 1) return -Refusal.NOTHING_TO_SPAN.toLong()
     if (len > Spans.LONGEST[c.style]) return -Refusal.TOO_LONG.toLong()
-    if (!headFree(company, c.x0, c.y0, axis, c.kind) || !headFree(company, c.x1, c.y1, axis, c.kind)) return -Refusal.ENDS.toLong()
     val toward = if (axis == Track.X) (if (c.x1 > c.x0) Track.XP else Track.XM) else (if (c.y1 > c.y0) Track.YP else Track.YM)
+    val road = surface >= 0
+    if (road) {
+        if (!roadHeadFree(company, c.x0, c.y0, axis, toward) || !roadHeadFree(company, c.x1, c.y1, axis, Track.opposite(toward))) return -Refusal.ENDS.toLong()
+    } else if (!headFree(company, c.x0, c.y0, axis, c.kind) || !headFree(company, c.x1, c.y1, axis, c.kind)) return -Refusal.ENDS.toLong()
     val h = headHeight(c.x0, c.y0, axis, toward)
     if (headHeight(c.x1, c.y1, axis, Track.opposite(toward)) != h) return -Refusal.NOT_LEVEL.toLong()
     val dx = Track.dx(toward)
@@ -143,7 +176,7 @@ private fun World.bridgeSurvey(company: Company, c: Command.Bridge): Long {
         if (topCorner(x, y) > h) return -Refusal.HILL.toLong()
         if (deck.containsKey(i) || spanHeads.containsKey(i) || stationTiles.containsKey(i) || depotTiles.containsKey(i) || house[i].toInt() != 0 || industryOf[i].toInt() != 0 ||
             stationBuildings.containsKey(i)) return -Refusal.IN_THE_WAY.toLong()
-        cost += build(Spans.COST[c.style], Mix.SPANS[c.style], i) * spanTimes(c.kind)
+        cost += if (road) roadDeckCost(c.style, surface, i) else build(Spans.COST[c.style], Mix.SPANS[c.style], i) * spanTimes(c.kind)
     }
     val top = deckHeight(c, toward, len, h)
     if (top < 0) return -Refusal.NOTHING_TO_SPAN.toLong()
@@ -152,9 +185,14 @@ private fun World.bridgeSurvey(company: Company, c: Command.Bridge): Long {
         val x = c.x0 + dx * k
         val y = c.y0 + dy * k
         val i = index(x, y)
-        if ((track[i].toInt() != 0 || road[i].toInt() != 0) && top <= topCorner(x, y)) return -Refusal.IN_THE_WAY.toLong()
+        if ((track[i].toInt() != 0 || this.road[i].toInt() != 0) && top <= topCorner(x, y)) return -Refusal.IN_THE_WAY.toLong()
     }
-    return cost + headCost(c.kind, index(c.x0, c.y0)) + headCost(c.kind, index(c.x1, c.y1)) + treeCost(index(c.x0, c.y0)) + treeCost(index(c.x1, c.y1))
+    val a = index(c.x0, c.y0)
+    val b = index(c.x1, c.y1)
+    val heads = if (road) {
+        roadHeadCost(surface, a) + roadHeadCost(surface, b) + railsAcrossCost((0..len + 1).map { index(c.x0 + dx * it, c.y0 + dy * it) })
+    } else headCost(c.kind, a) + headCost(c.kind, b)
+    return cost + heads + treeCost(a) + treeCost(b)
 }
 
 /**
@@ -235,17 +273,22 @@ internal fun World.buildBridge(company: Company, c: Command.Bridge) {
         open(company, Span(spans.size, company.id, true, Spans.TUNNEL, c.x0, c.y0, c.x1, c.y1, heightAt(c.x0, c.y0)), TrackKind.TUBE)
         return
     }
+    open(company, bridgeSpan(company, c), c.kind)
+}
+
+/** The span bridge [c] would be, one that can be built. */
+private fun World.bridgeSpan(company: Company, c: Command.Bridge): Span {
     val axis = if (c.y0 == c.y1) Track.X else Track.Y
     val toward = if (axis == Track.X) (if (c.x1 > c.x0) Track.XP else Track.XM) else (if (c.y1 > c.y0) Track.YP else Track.YM)
     val len = maxOf(kotlin.math.abs(c.x1 - c.x0), kotlin.math.abs(c.y1 - c.y0)) - 1
-    open(company, Span(spans.size, company.id, false, c.style, c.x0, c.y0, c.x1, c.y1, deckHeight(c, toward, len, headHeight(c.x0, c.y0, axis, toward))), c.kind)
+    return Span(spans.size, company.id, false, c.style, c.x0, c.y0, c.x1, c.y1, deckHeight(c, toward, len, headHeight(c.x0, c.y0, axis, toward)))
 }
 
 /**
  * Where a tunnel from portal ([x], [y]) would come out, and its height, as a span with no id yet; null if
- * there's no way through. The portal is a slope rising straight away from where the track comes in. For guideway with [maglev].
+ * there's no way through. The portal is a slope rising straight away from where the track comes in. For guideway with [maglev], for a road with [road].
  */
-fun World.tunnelFrom(company: Company, x: Int, y: Int, maglev: Boolean = false): Span? {
+fun World.tunnelFrom(company: Company, x: Int, y: Int, maglev: Boolean = false, road: Boolean = false): Span? {
     if (!inside(x, y)) return null
     if (maglev && !maglevOpen()) return null
     val kind = TrackKind.of(maglev, false)
@@ -253,7 +296,7 @@ fun World.tunnelFrom(company: Company, x: Int, y: Int, maglev: Boolean = false):
     if (into < 0) return null
     val axis = Track.straight(into)
     val h = minOf(minOf(heightAt(x, y), heightAt(x + 1, y)), minOf(heightAt(x + 1, y + 1), heightAt(x, y + 1)))
-    if (!headFree(company, x, y, axis, kind)) return null
+    if (!(if (road) roadHeadFree(company, x, y, axis, into) else headFree(company, x, y, axis, kind))) return null
     val dx = Track.dx(into)
     val dy = Track.dy(into)
     for (k in 1..Spans.LONGEST[Spans.TUNNEL] + 1) {
@@ -264,7 +307,8 @@ fun World.tunnelFrom(company: Company, x: Int, y: Int, maglev: Boolean = false):
         val hi = maxOf(maxOf(heightAt(tx, ty), heightAt(tx + 1, ty)), maxOf(heightAt(tx + 1, ty + 1), heightAt(tx, ty + 1)))
         // The far portal: a slope going back down to the same height, the same way round.
         if (lo == h && hi == h + 1 && k > 1) {
-            if (rises(tx, ty) != Track.opposite(into) || !headFree(company, tx, ty, axis, kind)) return null
+            if (rises(tx, ty) != Track.opposite(into)) return null
+            if (!(if (road) roadHeadFree(company, tx, ty, axis, Track.opposite(into)) else headFree(company, tx, ty, axis, kind))) return null
             return Span(-1, company.id, true, Spans.TUNNEL, x, y, tx, ty, h)
         }
         if (lo <= h) return null
@@ -304,6 +348,24 @@ internal fun World.buildTunnel(company: Company, c: Command.Tunnel) {
     open(company, Span(spans.size, company.id, true, Spans.TUNNEL, s.x0, s.y0, s.x1, s.y1, s.height), TrackKind.of(c.maglev, false))
 }
 
+/** What a road tunnel from portal ([x], [y]) with road of [surface] in it would cost, or -1. */
+fun World.roadTunnelCost(company: Company, x: Int, y: Int, surface: Int): Long {
+    if (!surfaceOpen(surface)) return -1
+    val s = tunnelFrom(company, x, y, road = true) ?: return -1
+    val tiles = spanTiles(s)
+    var cost = roadHeadCost(surface, tiles.first()) + roadHeadCost(surface, tiles.last()) + treeCost(tiles.first()) + treeCost(tiles.last()) + railsAcrossCost(tiles)
+    for (i in tiles.subList(1, tiles.size - 1)) cost += roadDeckCost(Spans.TUNNEL, surface, i)
+    return cost
+}
+
+internal fun World.buildRoadTunnel(company: Company, c: Command.RoadTunnel) {
+    val s = tunnelFrom(company, c.x, c.y, road = true) ?: return
+    val cost = roadTunnelCost(company, c.x, c.y, c.surface)
+    if (cost < 0 || company.money < cost) return
+    spend(company, Books.CONSTRUCTION, cost)
+    openRoad(company, Span(spans.size, company.id, true, Spans.TUNNEL, s.x0, s.y0, s.x1, s.y1, s.height), c.surface)
+}
+
 /** Puts span [s] on the map: track of [kind] on its heads, and its own track over or under the tiles between. */
 private fun World.open(company: Company, s: Span, kind: Int) {
     spans += s
@@ -334,8 +396,9 @@ internal fun spanBuilt(s: Span, kind: Int = TrackKind.RAIL): Long = when {
     else -> s.length.toLong() * Spans.COST[s.style] * spanTimes(kind) + 2 * trackPrice(kind)
 }
 
-/** Whether a train is on span [s], a head or the track between. */
+/** Whether a train is on span [s], a head or the track between, or on a road one a road vehicle. */
 internal fun World.spanBlocked(s: Span): Boolean {
+    if (s.road) return roadSpanBlocked(s)
     val dx = (s.x1 - s.x0).coerceIn(-1, 1)
     val dy = (s.y1 - s.y0).coerceIn(-1, 1)
     for (k in 0..s.length + 1) {
@@ -345,8 +408,9 @@ internal fun World.spanBlocked(s: Span): Boolean {
     return false
 }
 
-/** Takes span [s] away, heads and all, unless a train is on it. */
+/** Takes span [s] away, heads and all, unless a train or road vehicle is on it. */
 internal fun World.removeSpan(s: Span): Boolean {
+    if (s.road) return removeRoadSpan(s)
     if (spanBlocked(s)) return false
     val dx = (s.x1 - s.x0).coerceIn(-1, 1)
     val dy = (s.y1 - s.y0).coerceIn(-1, 1)

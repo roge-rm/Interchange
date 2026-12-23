@@ -281,7 +281,7 @@ private fun World.leadsAcross(i: Int, edge: Int, trackOf: (Int) -> Int): Boolean
     val n = tileAcross(i % width, i / width, edge)
     if (n < 0) return false
     val there = trackOf(n)
-    return Track.PIECES.any { there and it != 0 && Track.has(it, Track.opposite(edge)) } || spanHeads.containsKey(n)
+    return Track.PIECES.any { there and it != 0 && Track.has(it, Track.opposite(edge)) } || spanHeads.containsKey(n) && roadSpanAt(n) == null
 }
 
 /**

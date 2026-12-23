@@ -171,6 +171,8 @@ internal fun World.dissolve(c: Company) {
     c.upgrades.clear()
     dropEquipmentOf(c.id)
     c.orderBackups.fill(null)
+    // Road bridges and tunnels stay for everyone, as roads do.
+    for (s in spans) if (s != null && s.road && s.owner == c.id) s.owner = -1
     // With nothing standing on them, Clear takes up what's on each of its tiles; the bank pays.
     c.money = Long.MAX_VALUE / 4
     for (i in 0 until width * height) {

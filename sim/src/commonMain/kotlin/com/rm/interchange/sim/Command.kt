@@ -92,6 +92,12 @@ sealed interface Command {
     /** Digs a tunnel into the hill from the portal at ([x], [y]), through to where it comes out, for guideway with [maglev]; tube is bored by [Bridge]. */
     data class Tunnel(override val company: Int, val x: Int, val y: Int, val maglev: Boolean = false) : Command
 
+    /** Builds a road bridge of [style], a [Spans] one, from head ([x0], [y0]) to head ([x1], [y1]) with road of [surface] on it. */
+    data class RoadBridge(override val company: Int, val x0: Int, val y0: Int, val x1: Int, val y1: Int, val style: Int, val surface: Int) : Command
+
+    /** Digs a road tunnel as [Tunnel] does, with road of [surface] in it. */
+    data class RoadTunnel(override val company: Int, val x: Int, val y: Int, val surface: Int) : Command
+
     /** Hangs wires over a line of track, as [Rail]'s line goes, or takes them down; a bridge or tunnel on the line is wired whole. */
     data class Wire(override val company: Int, val sx: Int, val sy: Int, val ex: Int, val ey: Int, val first: Int, val remove: Boolean) : Command
 

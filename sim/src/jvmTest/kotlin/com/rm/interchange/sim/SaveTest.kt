@@ -136,6 +136,8 @@ class SaveTest {
             Command.Station(0, 5, 5, 8, 6, Track.Y, join = 3, tube = true),
             Command.Depot(0, 9, 9, Track.YP, tube = true),
             Command.Bridge(0, 1, 2, 9, 2, Spans.CONCRETE, tube = true),
+            Command.RoadBridge(0, 1, 2, 9, 2, Spans.TRUSS, Surface.PAVED),
+            Command.RoadTunnel(0, 1, 2, Surface.GRAVEL),
             Command.Bridge(0, 1, 2, 40, 2, Spans.TUNNEL, tube = true),
         )
         for (c in commands) assertEquals(c, Codec.decode(Codec.encode(c)))

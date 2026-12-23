@@ -8,12 +8,13 @@ package com.rm.interchange.sim
  * everyone else's. Industries stay put.
  */
 
-/** Whether [company] has something on tile [i]: what it built there, or its road stop, garage, buoy or station building. A buoy keeps its owner on the station. */
+/** Whether [company] has something on tile [i]: what it built there, or its road stop, garage, buoy, station building or road span's head. A buoy keeps its owner on the station. */
 fun World.owns(company: Int, i: Int): Boolean = owner[i].toInt() == company ||
     stationBuildingAt(i)?.owner == company ||
     roadStops[i]?.let { stations.getOrNull(it)?.owner == company } == true ||
     depotTiles[i]?.let { depots.getOrNull(it)?.owner == company } == true ||
-    buoys[i]?.let { stations.getOrNull(it)?.owner == company } == true
+    buoys[i]?.let { stations.getOrNull(it)?.owner == company } == true ||
+    roadSpanAt(i)?.owner == company
 
 /** Clears tile ([x], [y]) for [company]: its own property, sold for scrap, then its road, the trees, or a town building. */
 internal fun World.clearAll(company: Company, x: Int, y: Int) {
@@ -66,7 +67,7 @@ private fun World.clearRoad(company: Company, x: Int, y: Int) {
         val n = index(nx, ny)
         val left = road[n].toInt() and roadBit(Track.opposite(e)).inv()
         // A road left with no way on at all keeps its stub, so a town's road isn't lost.
-        if (left and 15 != 0) road[n] = left.toByte()
+        if (left and 15 != 0 && !spanHeads.containsKey(n)) road[n] = left.toByte()
         touched(nx, ny)
     }
     touched(x, y)
@@ -74,7 +75,7 @@ private fun World.clearRoad(company: Company, x: Int, y: Int) {
 }
 
 private fun World.roadClearable(company: Company, i: Int) = road[i].toInt() != 0 && roadOwner[i].toInt() == company.id &&
-    track[i].toInt() == 0 && !roadStops.containsKey(i) && !depotTiles.containsKey(i) && !roadVehicleOn(i)
+    track[i].toInt() == 0 && !roadStops.containsKey(i) && !depotTiles.containsKey(i) && !spanHeads.containsKey(i) && !roadVehicleOn(i)
 
 /** Sells [company]'s salt depot on tile ([x], [y]). The depot is theirs when the road owner on that tile is, and the tile has no road. */
 private fun World.clearSalt(company: Company, x: Int, y: Int) {
@@ -164,7 +165,7 @@ private class Sale(
 
 private fun World.saleOf(company: Int, i: Int, spansGone: MutableSet<Int>, airportsGone: MutableSet<Int>): Sale {
     // The span or airport already sold from an earlier tile of this walk. The rest of it goes too, paid once.
-    spanHeads[i]?.let { if (it in spansGone) return Sale(cleared = true, trackGone = true) }
+    spanHeads[i]?.let { if (it in spansGone) return Sale(cleared = true, trackGone = true, roadTaken = true) }
     airportTiles[i]?.let { if (it in airportsGone) return Sale(cleared = true) }
     if (!owns(company, i) || trainOnTile(i)) return Sale()
     depotAt(i)?.let { d -> if (trains.any { it != null && it.shedIn == d.id && it.inDepot }) return Sale() }
@@ -191,7 +192,7 @@ private fun World.saleOf(company: Int, i: Int, spansGone: MutableSet<Int>, airpo
         val s = spans[id] ?: return Sale()
         if (spanBlocked(s)) return Sale()
         spansGone += id
-        return Sale(back = scrapBack(spanBuilt(s, spanKind(s))), cleared = true, trackGone = true)
+        return Sale(back = scrapBack(spanPaid(s)), cleared = true, trackGone = true, roadTaken = true)
     }
     return Sale(back = trackScrapBack(i), cleared = true, trackGone = true, depotGone = depotTiles.containsKey(i))
 }
@@ -201,7 +202,7 @@ private fun World.roadWouldGo(company: Int, i: Int, sale: Sale): Boolean {
     if (sale.roadTaken || road[i].toInt() == 0 || roadOwner[i].toInt() != company || roadVehicleOn(i)) return false
     if (track[i].toInt() != 0 && !sale.trackGone) return false
     if (roadStops.containsKey(i) && !sale.stopGone) return false
-    if (depotTiles.containsKey(i) && !sale.depotGone) return false
+    if (depotTiles.containsKey(i) && !sale.depotGone || spanHeads.containsKey(i)) return false
     return true
 }
 

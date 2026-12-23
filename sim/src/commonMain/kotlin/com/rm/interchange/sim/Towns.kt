@@ -191,6 +191,8 @@ private fun stepY(edge: Int) = when (edge) { Track.YM -> -1; Track.YP -> 1; else
  * slope only along it, since a road can't turn on a hillside.
  */
 fun World.roadFits(x: Int, y: Int, bits: Int): Boolean {
+    // A bridge or tunnel's head takes no other road than its own.
+    if (roadSpanAt(index(x, y)) != null && bits and 15 != roadEdges(index(x, y))) return false
     val n = heightAt(x, y)
     val e = heightAt(x + 1, y)
     val s = heightAt(x + 1, y + 1)
@@ -327,6 +329,13 @@ internal fun World.growTown(t: Town, year: Int): Boolean {
         val ny = y + stepY(edge)
         if (!inside(nx, ny)) return@repeat
         val i = index(x, y)
+        val span = roadSpanAt(i)
+        if (span != null) {
+            // Over a road bridge or through a tunnel to its other end, with nothing built at the heads.
+            val far = farHead(span, i)
+            if (edge == innerEdge(span, i)) { x = far % width; y = far / width } else if (edge == Track.opposite(innerEdge(span, i)) && road[index(nx, ny)].toInt() != 0) { x = nx; y = ny }
+            return@repeat
+        }
         if (road[i].toInt() and roadBit(edge) != 0) {
             // Paving the old dirt roads as it goes, once it's the time for it.
             if (year >= PAVING_FROM && road[i].toInt() and PAVED == 0 && rng.below(4) == 0) {
@@ -378,7 +387,7 @@ private fun onLot(t: Town, x: Int, y: Int) = (x - t.x).mod(t.grid) != 0 && (y - 
 /** Free for a town to build on: dry, unowned, with nothing on it. */
 private fun World.freeLand(x: Int, y: Int): Boolean {
     val i = index(x, y)
-    return !isWater(x, y) && owner[i].toInt() == -1 && track[i].toInt() == 0 && !townBuilt(i) && !stationBuildings.containsKey(i)
+    return !isWater(x, y) && owner[i].toInt() == -1 && track[i].toInt() == 0 && !townBuilt(i) && !stationBuildings.containsKey(i) && roomUnder(i)
 }
 
 /** A road from ([x], [y]) across [edge] onto the free tile there, if both ends take it. */
@@ -447,7 +456,7 @@ private fun fits(h: House, t: Town, zone: Int, year: Int) = h.enabled && year >=
  * corner to corner is too steep.
  */
 private fun World.buildHouse(t: Town, x: Int, y: Int, facing: Int, year: Int): Boolean {
-    if (!freeLand(x, y) || steep(x, y)) return false
+    if (!freeLand(x, y) || steep(x, y) || deck.containsKey(index(x, y))) return false
     val h = pickHouse(t, x, y, year)
     if (h < 0) return false
     val i = index(x, y)

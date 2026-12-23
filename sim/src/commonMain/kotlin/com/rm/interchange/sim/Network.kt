@@ -555,7 +555,7 @@ internal fun World.clearTile(company: Company, c: Command.Clear) {
     // A bridge or tunnel goes all at once, from either head, and scrap is paid once for the span.
     spanHeads[i]?.let { id ->
         val s = spans[id] ?: return
-        val built = spanBuilt(s, spanKind(s))
+        val built = spanPaid(s)
         if (removeSpan(s)) scrap(company, built)
         return
     }

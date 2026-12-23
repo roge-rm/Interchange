@@ -16,7 +16,7 @@ package com.rm.interchange.sim
  */
 object Save {
     private val MAGIC = "ICHG".encodeToByteArray()
-    const val VERSION = 78
+    const val VERSION = 79
 
     /** A vehicle's [built] day as saved by [version]: work days from 36, calendar days before. */
     private fun World.builtOut(built: Int, version: Int) = if (version >= 36) built else built / settings.dayLength
@@ -136,6 +136,7 @@ object Save {
                 w.bool(s != null)
                 if (s == null) continue
                 w.int(s.owner); w.bool(s.tunnel); w.int(s.style); w.int(s.x0); w.int(s.y0); w.int(s.x1); w.int(s.y1); w.int(s.height); w.bool(s.wired)
+                if (version >= 79) w.int(s.roadKind)
             }
             w.bytes(wires)
             w.bytes(condition); w.bytes(fire)
@@ -643,6 +644,7 @@ object Save {
                 if (!r.bool()) { spans += null; return@repeat }
                 val s = Span(id, r.int(), r.bool(), r.int(), r.int(), r.int(), r.int(), r.int(), r.int())
                 s.wired = r.bool()
+                if (version >= 79) s.roadKind = r.int()
                 if (!inside(s.x0, s.y0) || !inside(s.x1, s.y1) || s.length < 0) throw BadData("a bridge off the map")
                 spans += s
                 spanHeads[index(s.x0, s.y0)] = id

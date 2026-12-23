@@ -42,7 +42,7 @@ internal fun World.workOutBlocks() {
         val pieces = track[tile].toInt()
         if (pieces != 0) for (p in Track.PIECES) if (pieces and p != 0) starts += pieceKey(tile, p)
     }
-    for (tile in deck.keys.sorted()) starts += pieceKey(tile, piecesAt(tile, 1), 1)
+    for (tile in deck.keys.sorted()) if (piecesAt(tile, 1) != 0) starts += pieceKey(tile, piecesAt(tile, 1), 1)
     for (startKey in starts) {
         if (blocks.containsKey(startKey)) continue
         val id = next++

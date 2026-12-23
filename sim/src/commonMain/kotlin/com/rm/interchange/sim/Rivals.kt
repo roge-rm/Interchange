@@ -458,7 +458,7 @@ internal fun World.sellLosers(r: Rival, c: Company) {
         if (!route.road) return true
         val going = listOf(route.a, route.b).filter { id -> r.routes.none { it !== route && !it.rail && (it.a == id || it.b == id) } }
         val stops = going.flatMap { stations.getOrNull(it)?.stops?.toList() ?: emptyList() }.toSet()
-        if (roadVehicles.none { it != null && it.owner != c.id && !it.inDepot && roadStepTile(it.at) in stops }) return true
+        if (roadVehicles.none { it != null && it.owner != c.id && !it.inDepot && roadPlace(it.at) in stops }) return true
         val key = keyOf(route)
         val since = r.held[key] ?: workDay
         held[key] = since
@@ -1242,7 +1242,7 @@ private fun World.tryFeeder(r: Rival, c: Company, t: Town, s: Station): Tried {
         path += (ny shl 16) or nx
         if (!straightEdges(laidEdges(path).getValue(last))) return Tried.CANT
     }
-    if (track[last].toInt() != 0 || roadStops.containsKey(last) || roadOwner[last].toInt().let { roadEdges(last) != 0 && it >= 0 && it != c.id }) return Tried.CANT
+    if (track[last].toInt() != 0 || roadStops.containsKey(last) || spanHeads.containsKey(last) || roadOwner[last].toInt().let { roadEdges(last) != 0 && it >= 0 && it != c.id }) return Tried.CANT
     val year = Calendar.year(startYear, day)
     val surface = Surface.entries(year).firstOrNull { Surface.SPEED[it] >= model.speed } ?: Surface.entries(year).last()
     val runs = runs(c.id, path, surface)
@@ -1408,7 +1408,7 @@ private fun World.stopSite(c: Company, x0: Int, y0: Int, x1: Int, y1: Int, end: 
     for (y in y0..y1) for (x in x0..x1) {
         if (!inside(x, y)) continue
         val i = index(x, y)
-        if (!straightEdges(laid[i] ?: roadEdges(i)) || track[i].toInt() != 0 || roadStops.containsKey(i) || depotTiles.containsKey(i) || !isFlat(x, y)) continue
+        if (!straightEdges(laid[i] ?: roadEdges(i)) || track[i].toInt() != 0 || roadStops.containsKey(i) || depotTiles.containsKey(i) || spanHeads.containsKey(i) || !isFlat(x, y)) continue
         val owned = roadOwner[i].toInt()
         if (roadEdges(i) != 0 && owned >= 0 && owned != c.id) continue
         if (apart >= 0 && chebyshev(x, y, apart % width, apart / width) <= 1) continue
@@ -1548,8 +1548,11 @@ fun World.roadConnected(a: Int, b: Int): Boolean {
             val nx = t % width + Track.dx(e)
             val ny = t / width + Track.dy(e)
             if (!inside(nx, ny)) continue
-            val n = index(nx, ny)
-            if (roadEdges(n) and roadBit(Track.opposite(e)) == 0 || n in seen) continue
+            // Off a road span's head at its inner end is over to the other one, and never up onto one from under it.
+            val span = roadSpanAt(t)?.takeIf { innerEdge(it, t) == e }
+            val n = if (span != null) farHead(span, t) else index(nx, ny)
+            if (span == null && roadSpanAt(n)?.let { innerEdge(it, n) == Track.opposite(e) } == true) continue
+            if (span == null && roadEdges(n) and roadBit(Track.opposite(e)) == 0 || n in seen) continue
             // Vehicles don't drive through garages.
             if (depotTiles.containsKey(n) && n != b) continue
             if (n == b) return true

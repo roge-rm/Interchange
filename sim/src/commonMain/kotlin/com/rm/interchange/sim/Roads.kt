@@ -70,7 +70,9 @@ fun World.roadCost(company: Company, c: Command.Road): Long {
     val tiles = roadLine(c) ?: return -1
     if (c.remove) return tiles.sumOf { (i, _) -> build(Prices.TRACK_REMOVE, Mix.LABOUR, i) }
     if (c.surface !in Surface.DIRT..Surface.HIGHWAY || Calendar.year(startYear, day) < Surface.FROM[c.surface]) return -1
-    return tiles.sumOf { (i, bits) -> build(Surface.COST[c.surface], Mix.SURFACES[c.surface], i) + treeCost(i) + foundationCost(i, (road[i].toInt() and 15) or bits) }
+    val over = LinkedHashSet<Span>()
+    return pastSpans(tiles, over).sumOf { (i, bits) -> build(Surface.COST[c.surface], Mix.SURFACES[c.surface], i) + treeCost(i) + foundationCost(i, (road[i].toInt() and 15) or bits) } +
+        over.sumOf { resurfaceCost(company, it, c.surface) }
 }
 
 /** What road [bits] on tile [i] would add for a foundation the tile doesn't have yet. */
@@ -131,12 +133,15 @@ internal fun World.buildRoad(company: Company, c: Command.Road) {
         return
     }
     if (!c.remove && (c.surface !in Surface.DIRT..Surface.HIGHWAY || Calendar.year(startYear, day) < Surface.FROM[c.surface])) return
-    for ((i, bits) in line) {
+    val over = LinkedHashSet<Span>()
+    val tiles = if (c.remove) line else pastSpans(line, over)
+    for (s in over) if (!resurface(company, s, c.surface)) return
+    for ((i, bits) in tiles) {
         val x = i % width
         val y = i / width
         val has = road[i].toInt()
         if (c.remove) {
-            if (roadOwner[i].toInt() != company.id || has and bits == 0 || roadStops.containsKey(i) || trainOnTile(i) || roadVehicleOn(i)) continue
+            if (roadOwner[i].toInt() != company.id || has and bits == 0 || spanHeads.containsKey(i) || roadStops.containsKey(i) || trainOnTile(i) || roadVehicleOn(i)) continue
             if (company.money < build(Prices.TRACK_REMOVE, Mix.LABOUR, i)) return
             spend(company, Books.CONSTRUCTION, build(Prices.TRACK_REMOVE, Mix.LABOUR, i))
             val left = has and bits.inv()
@@ -179,7 +184,13 @@ internal fun World.buildRoad(company: Company, c: Command.Road) {
 /** Lays tram rails in the road on [tiles], or takes them up; the road has to be there, the company's or a town's. */
 private fun World.tramRails(company: Company, tiles: List<Int>, remove: Boolean) {
     if (!remove && Calendar.year(startYear, day) < TRAMS_FROM) return
-    for (i in tiles) {
+    val rails = if (spanHeads.isEmpty()) tiles else {
+        val over = LinkedHashSet<Span>()
+        val left = pastSpans(tiles.map { it to 15 }, over).map { it.first }
+        for (s in over) if (!railSpan(company, s, remove)) return
+        left
+    }
+    for (i in rails) {
         val owned = roadOwner[i].toInt()
         if (roadEdges(i) == 0 || (owned >= 0 && owned != company.id) || isWater(i % width, i / width)) continue
         val has = roadKind[i].toInt() and TRAM != 0
@@ -201,6 +212,7 @@ const val TRAMS_FROM = 1885
 internal fun World.roadOneWay(company: Company, c: Command.RoadOneWay) {
     if (!inside(c.x, c.y)) return
     val i = index(c.x, c.y)
+    roadSpanAt(i)?.let { spanOneWay(company, it); return }
     if (roadOwner[i].toInt() != company.id || straightRoad(i) == 0 || roadStops.containsKey(i)) return
     val k = roadKind[i].toInt()
     roadKind[i] = (roadKindOf(surfaceOf(k), (oneWayOf(k) + 1) % 3) or (k and TRAM)).toByte()
@@ -215,7 +227,7 @@ internal fun World.roadOneWay(company: Company, c: Command.RoadOneWay) {
 internal fun World.buildRoadStop(company: Company, c: Command.RoadStop) {
     if (!inside(c.x, c.y)) return
     val i = index(c.x, c.y)
-    if (straightRoad(i) == 0 || track[i].toInt() != 0 || roadStops.containsKey(i) || !isFlat(c.x, c.y)) return
+    if (straightRoad(i) == 0 || track[i].toInt() != 0 || roadStops.containsKey(i) || spanHeads.containsKey(i) || !isFlat(c.x, c.y)) return
     val owned = roadOwner[i].toInt()
     if (owned >= 0 && owned != company.id) return
     if (townRefuses(company, c.x, c.y)) return

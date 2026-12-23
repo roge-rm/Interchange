@@ -27,7 +27,7 @@ fun World.stationsJoined(company: Int): Boolean {
     for (from in mine) {
         var size = 0
         fun railGoal(s: Int) = stepLevel(s) == 0 && stationAt(stepTile(s))?.let { it.id != from.id && it.owner == company && !it.waypoint } == true
-        fun roadGoal(s: Int) = roadStops[roadStepTile(s)]?.let { it != from.id && stations.getOrNull(it)?.owner == company } == true
+        fun roadGoal(s: Int) = roadStopAt(s).let { it >= 0 && it != from.id && stations.getOrNull(it)?.owner == company }
         // False once the search has looked at all it may.
         fun visit(key: Int): Boolean {
             if (!seen.add(key)) return true
@@ -53,7 +53,7 @@ fun World.stationsJoined(company: Int): Boolean {
                 }
             } else {
                 for (n in roadNext(-key - 1)) {
-                    if (depotTiles.containsKey(roadStepTile(n))) continue
+                    if (!roadStepUp(n) && depotTiles.containsKey(roadStepTile(n))) continue
                     if (roadGoal(n)) return true
                     if (!visit(-n - 1)) return false
                 }

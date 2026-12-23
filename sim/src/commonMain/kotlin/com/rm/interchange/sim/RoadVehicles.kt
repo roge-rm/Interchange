@@ -96,9 +96,9 @@ interface Carrier {
     var chargeTile: Int
 }
 
-/** A step of road: [tile], the edge come in at and the edge leaving by. */
+/** A step of road: [tile], the edge come in at and the edge leaving by. With [ROAD_UP] it's on a span. */
 fun roadStep(tile: Int, entry: Int, exit: Int) = (tile shl 4) or (entry shl 2) or exit
-fun roadStepTile(s: Int) = s ushr 4
+fun roadStepTile(s: Int) = (s and ROAD_UP - 1) ushr 4
 fun roadStepEntry(s: Int) = (s shr 2) and 3
 fun roadStepExit(s: Int) = s and 3
 
@@ -112,7 +112,7 @@ fun roadStepLength(s: Int, garage: Boolean): Int = when {
     else -> 11 * FIX
 }
 
-fun World.roadStepLength(s: Int): Int = roadStepLength(s, depotTiles.containsKey(roadStepTile(s)))
+fun World.roadStepLength(s: Int): Int = roadStepLength(s, !roadStepUp(s) && depotTiles.containsKey(roadStepTile(s)))
 
 /** The turn-round loop's length, 1.858 tiles; whole units so the sim doesn't depend on floats. */
 const val U_TURN_LENGTH = 7612
@@ -219,8 +219,8 @@ object Tires {
     const val CHAINS_FROM = 1905
 }
 
-/** Whether a road vehicle stands on tile [i]. */
-fun World.roadVehicleOn(i: Int) = roadVehicles.any { it != null && !it.inDepot && roadStepTile(it.at) == i }
+/** Whether a road vehicle stands on the ground of tile [i]; one on a span over or under it doesn't count. */
+fun World.roadVehicleOn(i: Int) = roadVehicles.any { it != null && !it.inDepot && roadPlace(it.at) == i }
 
 /** The steps a vehicle coming into [tile] at [entry] could take there: out by any other edge with road, or back the way it came at a dead end. */
 fun World.roadWays(tile: Int, entry: Int, tram: Boolean = false): IntArray {
@@ -240,13 +240,6 @@ internal fun World.roadAcross(tile: Int, edge: Int): Int {
     val x = tile % width + Track.dx(edge)
     val y = tile / width + Track.dy(edge)
     return if (inside(x, y)) index(x, y) else -1
-}
-
-/** The steps after [s]: on to the tile across its exit, if the road goes on there. */
-fun World.roadNext(s: Int, tram: Boolean = false): IntArray {
-    val n = roadAcross(roadStepTile(s), roadStepExit(s))
-    if (n < 0) return IntArray(0)
-    return roadWays(n, Track.opposite(roadStepExit(s)), tram)
 }
 
 /** Buys a road vehicle in a garage. */
@@ -377,7 +370,7 @@ private fun World.leaveGarage(v: RoadVehicle) {
 private fun World.turnAround(v: RoadVehicle) {
     val e = roadStepExit(v.at)
     val was = roadStepLength(v.at)
-    v.at = roadStep(roadStepTile(v.at), e, roadStepEntry(v.at).let { if (roadWays(roadStepTile(v.at), e).isEmpty()) e else it })
+    v.at = if (roadStepUp(v.at)) roadStep(roadStepTile(v.at), e, roadStepEntry(v.at)) or ROAD_UP else roadStep(roadStepTile(v.at), e, roadStepEntry(v.at).let { if (roadWays(roadStepTile(v.at), e).isEmpty()) e else it })
     v.along = reversedAlong(v.along, was, roadStepLength(v.at))
     v.route = null
 }
@@ -393,7 +386,7 @@ internal fun World.moveRoadVehicles() {
     for (v in list) if (v.inDepot && v.running) leaveGarage(v)
     // An order to be serviced when it isn't due is skipped, as when its orders were set.
     for (v in list) if (!v.inDepot && v.wreckedFor == 0 && skipService(v)) v.route = null
-    for (v in list) if (v.leave >= 0 && (v.inDepot || roadStops[roadStepTile(v.at)] != v.leave)) v.leave = -1
+    for (v in list) if (v.leave >= 0 && (v.inDepot || roadStopAt(v.at) != v.leave)) v.leave = -1
     val planning = list.filter { !it.inDepot && it.wreckedFor == 0 && it.running && it.route == null && tick >= it.lostUntil && it.target != -2 && it.waiting == 0 }
     val routes = arrayOfNulls<IntArray>(planning.size)
     Workers.run(planning.size) { i -> routes[i] = planRoadRoute(planning[i]) }
@@ -418,9 +411,9 @@ internal fun World.moveRoadVehicles() {
             v.routeAt = 0
         }
     }
-    // Who's on each tile, for keeping apart.
+    // Who's in each place, for keeping apart.
     val on = HashMap<Int, ArrayList<RoadVehicle>>()
-    for (v in list) if (!v.inDepot) on.getOrPut(roadStepTile(v.at)) { ArrayList() } += v
+    for (v in list) if (!v.inDepot) on.getOrPut(roadPlace(v.at)) { ArrayList() } += v
     for (v in list) {
         if (v.inDepot) continue
         if (v.wreckedFor > 0) {
@@ -442,10 +435,10 @@ internal fun World.moveRoadVehicles() {
  */
 private fun World.crossingCrash(v: RoadVehicle, list: List<RoadVehicle>) {
     val tile = roadStepTile(v.at)
-    if (!crossing(tile) || (tileTrains[tile] ?: 0) <= 0) return
+    if (roadStepUp(v.at) || !crossing(tile) || (tileTrains[tile] ?: 0) <= 0) return
     val hit = trains.filter { it != null && !it.inDepot && it.wreckedFor == 0 && tile in it.onTiles }.map { it!! }
     if (hit.isEmpty()) return
-    val road = list.filter { !it.inDepot && it.wreckedFor == 0 && it.speed == 0 && roadStepTile(it.at) == tile }
+    val road = list.filter { !it.inDepot && it.wreckedFor == 0 && it.speed == 0 && roadPlace(it.at) == tile }
     for (t in hit) wreck(t)
     for (u in road) wreckRoad(u)
     crashed(tile, hit.map { CrashVehicle(Crash.TRAIN, it.id, it.owner, it.name) to it } + road.map { CrashVehicle(Crash.ROAD, it.id, it.owner, it.name) to it })
@@ -542,8 +535,7 @@ private fun World.driveRoadVehicle(v: RoadVehicle, on: HashMap<Int, ArrayList<Ro
         v.speed = (v.speed - BRAKE).coerceAtLeast(0)
         return
     }
-    val tile = roadStepTile(v.at)
-    val limit = roadLimit(v, tile)
+    val limit = roadLimit(v, v.at)
     // Faster up to the limit, by its power against its weight; a road vehicle's acceleration is kept simple.
     val accel = (v.info.power.toLong() * 300 / (v.info.weight.coerceAtLeast(1) * 100)).toInt().coerceIn(4, 60)
     var free = roadFreeAhead(v, on)
@@ -558,7 +550,7 @@ private fun World.driveRoadVehicle(v: RoadVehicle, on: HashMap<Int, ArrayList<Ro
         return
     }
     // Ice under summer tires: now and then it slides off into the ditch.
-    if (slippery(tile) && v.tires == Tires.SUMMER && v.info.traction != Traction.HORSE && v.speed > SLIDE_SPEED && rng.below(SLIDE_ODDS) == 0) {
+    if (!roadStepUp(v.at) && slippery(roadStepTile(v.at)) && v.tires == Tires.SUMMER && v.info.traction != Traction.HORSE && v.speed > SLIDE_SPEED && rng.below(SLIDE_ODDS) == 0) {
         v.brokenFor = Calendar.TICKS_PER_DAY
         v.slid = true
         v.speed = 0
@@ -572,19 +564,28 @@ private fun World.driveRoadVehicle(v: RoadVehicle, on: HashMap<Int, ArrayList<Ro
         move -= step
         // At the end of its step it only goes on with distance to spare, which [roadFreeAhead] gives only when the way's clear.
         if (v.along < len || move == 0) break
-        val next = nextRoadStep(v) ?: run { v.along = len; v.speed = 0; return }
-        on[roadStepTile(v.at)]?.remove(v)
+        val next = nextRoadStep(v)
+        if (next == null) {
+            v.along = len
+            v.speed = 0
+            // The road's been taken up in front of it: back the way it came. Ice gone from an ice road may be back.
+            val n = roadAcross(roadStepTile(v.at), roadStepExit(v.at))
+            if (n < 0 || !isWater(n % width, n / width)) turnAround(v)
+            return
+        }
+        on[roadPlace(v.at)]?.remove(v)
         v.at = next
         v.along = 0
-        on.getOrPut(roadStepTile(next)) { ArrayList() } += v
+        on.getOrPut(roadPlace(next)) { ArrayList() } += v
         if (v.route != null) v.routeAt++
-        roadWearBy(roadStepTile(next), v)
+        if (!roadStepUp(next)) roadWearBy(roadStepTile(next), v)
     }
     arrive(v)
 }
 
 /** At the middle of a stop of the station it's heading for, it stops and calls; in its garage it goes in. */
 private fun World.arrive(v: RoadVehicle) {
+    if (roadStepUp(v.at)) return
     val tile = roadStepTile(v.at)
     val half = roadStepLength(v.at) / 2
     if (v.along < half) return
@@ -656,37 +657,38 @@ internal fun World.roadFreeAhead(v: RoadVehicle, on: HashMap<Int, ArrayList<Road
     val len = roadStepLength(v.at)
     var free = len - v.along
     // Ahead on the same tile is nearer the exit; steps that came in at different edges differ in length.
-    for (o in on[tile].orEmpty()) {
+    for (o in on[roadPlace(v.at)].orEmpty()) {
         if (o === v || roadStepExit(o.at) != roadStepExit(v.at)) continue
         val left = roadStepLength(o.at) - o.along
-        if (left < len - v.along) free = minOf(free, len - v.along - left - o.size() / 2 - gapBehind(v, o, tile))
+        if (left < len - v.along) free = minOf(free, len - v.along - left - o.size() / 2 - gapBehind(v, o))
     }
     if (free < len - v.along) return free.coerceAtLeast(0)
     // Its stop's middle, if this is its stop.
-    if (v.target >= 0 && v.target != v.leave && roadStops[tile] == v.target && v.along < len / 2) return len / 2 - v.along
+    if (v.target >= 0 && v.target != v.leave && roadStopAt(v.at) == v.target && v.along < len / 2) return len / 2 - v.along
     val n = roadAcross(tile, roadStepExit(v.at))
     if (n < 0) return free
+    val place = roadPlaceAfter(v.at)
     // Trains have the crossing.
-    if (crossing(n) && trainNear(n)) return free
+    if (place >= 0 && crossing(n) && trainNear(n)) return free
     // Nor onto a crossing with another just past it that a train has, so it doesn't stand between the tracks.
-    if (crossing(n)) {
+    if (place >= 0 && crossing(n)) {
         val way = v.route?.getOrNull(v.routeAt)?.takeIf { roadStepTile(it) == n }
         val n2 = roadAcross(n, if (way != null) roadStepExit(way) else roadStepExit(v.at))
         if (n2 >= 0 && crossing(n2) && trainNear(n2)) return free
     }
     val entry = Track.opposite(roadStepExit(v.at))
-    for (o in on[n].orEmpty()) {
+    for (o in on[place].orEmpty()) {
         if (o === v) continue
         // Someone ahead in the same lane, close in.
-        if (roadStepEntry(o.at) == entry && o.along < o.size() + gapBehind(v, o, n)) return free
+        if (roadStepEntry(o.at) == entry && o.along < o.size() + gapBehind(v, o)) return free
         // On a junction, anyone come in another way holds it, unless they're leaving towards us in the other lane.
-        if (roadEdges(n).countOneBits() >= 3 && roadStepEntry(o.at) != entry && roadStepExit(o.at) != entry) return free
+        if (place >= 0 && roadEdges(n).countOneBits() >= 3 && roadStepEntry(o.at) != entry && roadStepExit(o.at) != entry) return free
     }
     return free + roadStepLength(roadStep(n, entry, Track.opposite(entry)))
 }
 
-/** How far [v] keeps behind [o] on [tile]: closer in a convoy. */
-private fun World.gapBehind(v: RoadVehicle, o: RoadVehicle, tile: Int) = if (convoy(v, o, tile)) CONVOY_GAP else GAP
+/** How far [v] keeps behind [o]: closer in a convoy. */
+private fun World.gapBehind(v: RoadVehicle, o: RoadVehicle) = if (convoy(v, o, roadSurface(o.at))) CONVOY_GAP else GAP
 
 /** Whether a train is on crossing [tile] or close along its track. */
 internal fun World.trainNear(tile: Int): Boolean {
@@ -704,14 +706,33 @@ internal fun World.trainNear(tile: Int): Boolean {
     return false
 }
 
-/** The fastest [v] may go on [tile]: its own top speed (a quarter run flat), the road's surface, snow and ice for its tires, potholes. */
-internal fun World.roadLimit(v: RoadVehicle, tile: Int): Int {
-    var kmh = minOf(flatCap(v, v.info.speed), Surface.SPEED[surfaceAt(tile)])
-    if (mud(tile) > 60 && surfaceAt(tile) <= Surface.GRAVEL) kmh = minOf(kmh, MUD_KMH)
-    val snow = weather.snow[tile].toInt() and 255
+/** The surface of the road step [s] is on: a span's own, or the ground's. */
+internal fun World.roadSurface(s: Int): Int = roadSpanOf(s)?.let { surfaceOf(it.roadKind) } ?: surfaceAt(roadStepTile(s))
+
+/** The most the snow and ice at road tile [i] let [v] do, in km/h, up to [kmh]. */
+private fun World.snowLimit(v: RoadVehicle, i: Int, kmh: Int): Int {
+    var most = kmh
+    val snow = weather.snow[i].toInt() and 255
     // Sand gives grip: a sanded road has no tire cap for ice or packed snow, but keeps it in deep snow.
-    if (slippery(tile) || (snow >= 5 && (!sanded(tile) || snow >= DEEP_ROAD_SNOW))) kmh = minOf(kmh, when (v.tires) { Tires.CHAINS -> 40; Tires.WINTER -> 55; else -> 35 })
-    if (snow >= DEEP_ROAD_SNOW && v.info.plow == Plows.NONE && v.info.traction != Traction.HORSE) kmh = minOf(kmh, 10)
+    if (slippery(i) || (snow >= 5 && (!sanded(i) || snow >= DEEP_ROAD_SNOW))) most = minOf(most, when (v.tires) { Tires.CHAINS -> 40; Tires.WINTER -> 55; else -> 35 })
+    if (snow >= DEEP_ROAD_SNOW && v.info.plow == Plows.NONE && v.info.traction != Traction.HORSE) most = minOf(most, 10)
+    return most
+}
+
+/**
+ * The fastest [v] may go on road step [at]: its own top speed (a quarter run flat), the
+ * road's surface, snow and ice for its tires, potholes, and on a span what its style takes.
+ */
+internal fun World.roadLimit(v: RoadVehicle, at: Int): Int {
+    val tile = roadStepTile(at)
+    var kmh = minOf(flatCap(v, v.info.speed), Surface.SPEED[roadSurface(at)])
+    roadSpanOf(at)?.let { s ->
+        kmh = minOf(kmh, Spans.ROAD_SPEED[s.style])
+        val by = roadWeatherTile(at)
+        return (if (by < 0) kmh else snowLimit(v, by, kmh)) * 4096 * 16 / 2700
+    }
+    if (mud(tile) > 60 && surfaceAt(tile) <= Surface.GRAVEL) kmh = minOf(kmh, MUD_KMH)
+    kmh = snowLimit(v, tile, kmh)
     val c = condition[tile].toInt() and 255
     if (track[tile].toInt() == 0 && c < POTHOLES) kmh = minOf(kmh, POTHOLE_KMH)
     if (crossing(tile)) kmh = minOf(kmh, 40)
@@ -829,7 +850,7 @@ internal fun World.planRoadRoute(v: RoadVehicle): IntArray? {
     // Leaving the station it's going to, a step has [ROAD_OFF] added once the way has been off its stops, and only
     // then are they a goal.
     val leaving = target >= 0 && v.leave == target
-    fun off(s: Int) = if (leaving && roadStops[roadStepTile(s)] != target) ROAD_OFF else 0
+    fun off(s: Int) = if (leaving && roadStopAt(s) != target) ROAD_OFF else 0
     val dist = HashMap<Int, Int>()
     val prev = HashMap<Int, Int>()
     val heap = RoadHeap()
@@ -857,7 +878,7 @@ internal fun World.planRoadRoute(v: RoadVehicle): IntArray? {
         val wasOff = k and ROAD_OFF
         val tile = roadStepTile(s)
         if (cost >= bestCost) break
-        if ((target >= 0 && roadStops[tile] == target && (!leaving || wasOff != 0)) || target == -1 && isGarage(tile)) {
+        if ((target >= 0 && roadStopAt(s) == target && (!leaving || wasOff != 0)) || target == -1 && !roadStepUp(s) && isGarage(tile)) {
             if (onward == null) return path(k)
             if (nearest < 0) nearest = k
             onward[s]?.let { after ->
@@ -869,7 +890,7 @@ internal fun World.planRoadRoute(v: RoadVehicle): IntArray? {
         for (n in roadNext(s, tram)) {
             val nt = roadStepTile(n)
             // Garages only as the end of the way; other companies' stops are just road.
-            if (depotTiles.containsKey(nt) && !(target == -1 && isGarage(nt))) continue
+            if (!roadStepUp(n) && depotTiles.containsKey(nt) && !(target == -1 && isGarage(nt))) continue
             val c = cost + roadRouteCost(n)
             val nk = n or wasOff or off(n)
             if (c < (dist[nk] ?: Int.MAX_VALUE)) {
@@ -885,7 +906,7 @@ internal fun World.planRoadRoute(v: RoadVehicle): IntArray? {
 /** Set in a road search step once the way has been off the stops of the station a vehicle is leaving to call again. */
 private const val ROAD_OFF = 1 shl 28
 
-private fun World.roadRouteCost(s: Int) = roadStepLength(s) / FIX * 110 / Surface.SPEED[surfaceAt(roadStepTile(s))] +
+private fun World.roadRouteCost(s: Int) = roadStepLength(s) / FIX * 110 / minOf(Surface.SPEED[roadSurface(s)], roadSpanOf(s)?.let { Spans.ROAD_SPEED[it.style] } ?: 110) +
     if (roadStepEntry(s) == roadStepExit(s)) U_TURN else 0
 
 /** Costs from each garage out to the next stop, following the roads backwards with their usual turn and speed costs. */
@@ -910,13 +931,9 @@ private fun World.garageOnwardCosts(v: RoadVehicle, station: Int): Map<Int, Int>
         if (pending.remove(s)) result[s] = cost
         val tile = roadStepTile(s)
         // A garage can start a journey, but cannot be driven through.
-        if (depotTiles.containsKey(tile)) continue
+        if (!roadStepUp(s) && depotTiles.containsKey(tile)) continue
         if (++looked > MAX_ROAD_LOOK) break
-        val before = roadAcross(tile, roadStepEntry(s))
-        if (before < 0) continue
-        val exit = Track.opposite(roadStepEntry(s))
-        for (entry in 0 until 4) for (p in roadWays(before, entry, v.info.tram)) {
-            if (roadStepExit(p) != exit) continue
+        for (p in roadBefore(s, v.info.tram)) {
             val c = cost + roadRouteCost(s)
             if (c < (dist[p] ?: Int.MAX_VALUE)) {
                 dist[p] = c
@@ -965,7 +982,7 @@ private class RoadHeap {
 }
 
 /** Where road vehicle [v] is, in tiles, on the right of its lane: x, y, the way it faces in whole eighths and the same unrounded. */
-fun World.roadPosition(v: RoadVehicle): FloatArray = roadPose(v.at, v.along, width, depotTiles.containsKey(roadStepTile(v.at)))
+fun World.roadPosition(v: RoadVehicle): FloatArray = roadPose(v.at, v.along, width, !roadStepUp(v.at) && depotTiles.containsKey(roadStepTile(v.at)))
 
 /**
  * Where a road vehicle [along] its step [at] is, on a map [width] tiles wide: x, y, whole eighths and unrounded eighths.

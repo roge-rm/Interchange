@@ -65,9 +65,9 @@ fun World.droneOutlook(x: Int, y: Int, days: Int = 5): IntArray {
     }
 }
 
-/** Whether [v] and [o] run in a convoy on [tile]: both autonomous, on a highway. */
-internal fun World.convoy(v: RoadVehicle, o: RoadVehicle, tile: Int) =
-    v.info.autonomous && o.info.autonomous && surfaceAt(tile) == Surface.HIGHWAY
+/** Whether [v] and [o] run in a convoy on road of [surface]: both autonomous, on a highway. */
+internal fun convoy(v: RoadVehicle, o: RoadVehicle, surface: Int) =
+    v.info.autonomous && o.info.autonomous && surface == Surface.HIGHWAY
 
 /** Whether [e] belongs to future transport by autonomy: an autonomous truck or a drone. */
 internal val Engine.autonomyFuture get() = autonomous || drone
