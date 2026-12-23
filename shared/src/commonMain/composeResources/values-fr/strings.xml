@@ -101,10 +101,10 @@
     <string name="waiting_to_leave">Attend de sortir du dépôt</string>
     <string name="in_depot">Au dépôt</string>
     <string name="stopped">Arrêté</string>
-    <string name="going_to_depot">Vers le dépôt, %1$d km/h</string>
+    <string name="going_to_depot">Vers le dépôt, %1$d\u00A0km/h</string>
     <string name="at_station">À %1$s</string>
     <string name="lost">Ne trouve pas de chemin</string>
-    <string name="heading_for">Vers %1$s, %2$d km/h</string>
+    <string name="heading_for">Vers %1$s, %2$d\u00A0km/h</string>
     <string name="no_stops">Aucun arrêt</string>
     <string name="add_stops">Ajouter des arrêts</string>
     <string name="done_adding">Terminé</string>
@@ -115,7 +115,7 @@
     <string name="turn_round">Faire demi-tour</string>
     <string name="sell">Vendre</string>
     <string name="depot">Dépôt</string>
-    <string name="engine_speed">%1$s %2$s, %3$d km/h</string>
+    <string name="engine_speed">%1$s %2$s, %3$d\u00A0km/h</string>
     <string name="wagons_count">%1$d wagons</string>
     <string name="fewer_vehicles">Moins de véhicules</string>
     <string name="more_vehicles">Plus de véhicules</string>
@@ -477,7 +477,7 @@
         <item>Ouest</item><item>Nord-ouest</item><item>Nord</item><item>Nord-est</item>
         <item>Est</item><item>Sud-est</item><item>Sud</item><item>Sud-ouest</item>
     </string-array>
-    <string name="wind_speed">%1$s, %2$d km/h</string>
+    <string name="wind_speed">%1$s, %2$d\u00A0km/h</string>
     <string name="weather_now">Maintenant</string>
     <string name="weather_ground">Au sol</string>
     <string name="weather_year">Période de l'année</string>
@@ -495,7 +495,7 @@
     <string name="news_snowbound">%1$s est bloqué par la neige</string>
     <string name="snow_depth">Neige</string>
     <string name="broken_down">En panne</string>
-    <string name="going_for_service">En route pour l'entretien, %1$d km/h</string>
+    <string name="going_for_service">En route pour l'entretien, %1$d\u00A0km/h</string>
     <string name="renew_for">Renouveler pour %1$s</string>
     <string name="replace">Remplacer</string>
     <string name="vehicle_value">Valeur</string>
@@ -589,7 +589,7 @@
     <string name="none_on_sale">Aucun en vente ici</string>
     <string name="in_the_ditch">Sorti de la route, attend une dépanneuse</string>
     <string name="in_garage">Au garage</string>
-    <string name="going_to_garage">En route pour le garage, %1$d km/h</string>
+    <string name="going_to_garage">En route pour le garage, %1$d\u00A0km/h</string>
     <string name="to_garage">Au garage</string>
     <string-array name="tire_kinds">
         <item>pneus d'été</item><item>pneus d'hiver</item><item>chaînes</item>
@@ -617,8 +617,8 @@
     <string name="aircraft_n">Aéronef %1$d</string>
     <string name="in_shipyard">Au chantier naval</string>
     <string name="in_hangar">Au hangar</string>
-    <string name="going_to_shipyard">En route pour le chantier, %1$d km/h</string>
-    <string name="going_to_hangar">En route pour le hangar, %1$d km/h</string>
+    <string name="going_to_shipyard">En route pour le chantier, %1$d\u00A0km/h</string>
+    <string name="going_to_hangar">En route pour le hangar, %1$d\u00A0km/h</string>
     <string name="to_shipyard">Au chantier</string>
     <string name="to_hangar">Au hangar</string>
     <string name="iced_in">Retenu par les glaces</string>
@@ -832,10 +832,10 @@
     </plurals>
     <string name="range_stat">rayon de %1$s km</string>
     <string name="no_wagons_on_sale">Aucun wagon en vente pour l'instant</string>
-    <string name="kmh">%1$d km/h</string>
+    <string name="kmh">%1$d\u00A0km/h</string>
     <string name="horsepower">%1$s ch</string>
     <string name="horsepower_dual">%1$s/%2$s ch</string>
-    <string name="kmh_dual">%1$d/%2$d km/h</string>
+    <string name="kmh_dual">%1$d/%2$d\u00A0km/h</string>
     <string name="kilonewtons">%1$d kN</string>
     <string name="on_sale_until">jusqu'en %1$d</string>
     <string name="a_year">%1$s par an</string>
@@ -855,7 +855,7 @@
     </plurals>
     <string name="reliability">Fiabilité</string>
     <string name="breakdowns">Pannes</string>
-    <string name="speed_curve">%1$d km/h, courbe %2$d</string>
+    <string name="curve_limit">Limite en courbe</string>
     <string name="tires">Pneus</string>
     <string name="gear">Train d'atterrissage</string>
     <string name="range">Autonomie</string>
@@ -1243,11 +1243,12 @@
     <string name="cause_not_paid">Plein, mais son fret n'est pas livré</string>
     <string name="cause_long_stops">%1$d&#160;% de son temps se passe aux arrêts</string>
     <string name="cause_short">Trajets courts, %1$d cases</string>
-    <string name="cause_slow">Lent, %1$d km/h quand les neufs font %2$d</string>
+    <string name="cause_slow">Lent, %1$d\u00A0km/h quand les neufs font %2$d</string>
     <string name="cause_aged">%1$d&#160;% de sa vie utile est passée</string>
     <string name="cause_head_on">Face à un autre sans pouvoir passer</string>
     <string name="cause_snow">Pris dans la neige</string>
     <string name="cause_broken">Derrière un autre en panne</string>
+    <string name="cause_filling">Derrière un autre qui attend d'être plein</string>
     <string name="cause_queue">%1$d attendent le même fret</string>
     <string name="cause_little_cargo">Seulement %1$s chargés là le mois dernier</string>
     <string name="cause_mixed">Plein sauf %1$s</string>

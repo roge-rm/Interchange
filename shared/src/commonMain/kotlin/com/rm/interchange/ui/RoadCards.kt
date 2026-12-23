@@ -88,7 +88,7 @@ fun RoadVehicleCard(view: WorldView, roster: Roster, v: RoadVehicleView, year: I
         val doing = roadStatus(view, v)
         val e = roster[v.model]
         val mine = v.owner == me
-        VehicleHeader(e, e.name(lang), doing, statusColour(v.wrecked, roadWrong(v)), if (mine) null else view.companies.getOrElse(v.owner) { "" })
+        VehicleHeader(e, e.name(lang), doing, statusColour(v.wrecked, roadWrong(v)), v.kmh, if (mine) null else view.companies.getOrElse(v.owner) { "" })
         val horses = e.traction == Traction.HORSE
         val tires = stringArrayResource(Res.array.tire_kinds)
         VehicleStats(

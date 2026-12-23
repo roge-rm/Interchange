@@ -57,15 +57,22 @@ import com.rm.interchange.sim.WorldView
  * and what it's doing, its numbers under Heads, its orders as a numbered list and its buttons.
  */
 
-/** The top of a vehicle's card: [e]'s picture, its [model] and [status] in [statusColour], and [owner] if it's someone else's. */
+/**
+ * The top of a vehicle's card: [e]'s picture, its [model] and [status] in [statusColour], and [owner] if it's someone
+ * else's. A status that ends in its speed, [kmh], stays on one line with a long name in it cut short.
+ */
 @Composable
-fun VehicleHeader(e: Engine, model: String, status: String, statusColour: Color, owner: String? = null) {
+fun VehicleHeader(e: Engine, model: String, status: String, statusColour: Color, kmh: Int, owner: String? = null) {
     val c = LocalColors.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(KitSpace.Inline)) {
         PictureBox { VehiclePicture(e, Modifier.fillMaxSize()) }
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(KitSpace.Tight)) {
             Text(model, color = c.text, style = KitType.RowTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(status, color = statusColour, style = KitType.Body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val speed = ", " + stringResource(Res.string.kmh, kmh)
+            if (status.endsWith(speed)) Row {
+                Text(status.removeSuffix(speed), color = statusColour, style = KitType.Body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(speed, color = statusColour, style = KitType.Body, maxLines = 1, softWrap = false)
+            } else Text(status, color = statusColour, style = KitType.Body, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (owner != null) Text(stringResource(Res.string.owned_by, owner), color = c.textDim, style = KitType.Dim, maxLines = 1)
         }
     }
@@ -87,12 +94,13 @@ fun VehicleStats(
     Head(stringResource(Res.string.head_running))
     StatColumns(
         listOf(
-            stringResource(Res.string.speed) to if (curveKmh > 0) stringResource(Res.string.speed_curve, kmh, curveKmh) else stringResource(Res.string.kmh, kmh),
+            stringResource(Res.string.speed) to stringResource(Res.string.kmh, kmh),
             stringResource(Res.string.top_speed) to if (dieselTop != top) stringResource(Res.string.kmh_dual, top, dieselTop) else stringResource(Res.string.kmh, top),
             stringResource(Res.string.age) to pluralStringResource(Res.plurals.years_n, age, age),
         ),
         valueColours = listOf(if (curveKmh > 0) c.warn else null, null, if (old) c.warn else null),
     )
+    if (curveKmh > 0) InfoRow(stringResource(Res.string.curve_limit), stringResource(Res.string.kmh, curveKmh), valueColour = c.warn)
     FillBarRow(stringResource(Res.string.reliability), reliability / 100f)
     if (energy != null) {
         val hydrogen = energy.store == Traction.HYDROGEN

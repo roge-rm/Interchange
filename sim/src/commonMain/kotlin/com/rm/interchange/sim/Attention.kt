@@ -59,6 +59,8 @@ class Cause(val kind: Kind, val a: Int = 0, val b: Int = 0) {
         Aged,
         /** Held by one coming the other way with no way round, snowed in, or behind one broken down. */
         HeadOn, Snow, Broken,
+        /** Queued behind one waiting to fill up. */
+        Filling,
         /** a: vehicles waiting to fill up at that station. */
         Queue,
         /** a: how much of what it's waiting for boarded there last month. */
@@ -344,16 +346,22 @@ private fun World.vehicleTrouble(v: Carrier, lost: Boolean, runs: RouteRuns): At
     fun row(t: Trouble, figure: Long, extra: Int = 0, vararg causes: Cause?) = Attention(t, figure, extra, causes.filterNotNull().take(MOST_CAUSES), ref = ref)
     if (v is Train && v.running && !v.inDepot) {
         val behind = if (v.held && v.speed == 0) firstInWay(v, eitherWay = true) else null
+        val filling = behind != null && !v.snowbound && !v.stuck && queueHead(v)?.let { fillingUp(it) } == true
         val cause = when {
             v.snowbound -> Cause(Cause.Kind.Snow)
             v.stuck -> Cause(Cause.Kind.HeadOn)
             behind != null && behind.brokenFor > 0 -> Cause(Cause.Kind.Broken)
+            filling -> Cause(Cause.Kind.Filling)
             else -> null
         }
-        if (v.snowbound || v.stuck || v.held && v.speed == 0 && v.heldTicks >= STUCK_TICKS) return row(Trouble.Stuck, calendarDays(v.heldTicks.toLong()), 0, cause)
+        val long = if (filling) WAIT_TICKS else STUCK_TICKS.toLong()
+        if (v.snowbound || v.stuck || v.held && v.speed == 0 && v.heldTicks >= long) return row(Trouble.Stuck, calendarDays(v.heldTicks.toLong()), 0, cause)
     }
     if (v is RoadVehicle && v.running && !v.inDepot && v.speed == 0 && v.waiting == 0 && v.brokenFor == 0 && v.heldTicks >= STUCK_TICKS) {
-        return row(Trouble.Stuck, calendarDays(v.heldTicks.toLong()))
+        val head = queueHead(v)
+        val filling = head != null && fillingUp(head)
+        val cause = if (filling) Cause(Cause.Kind.Filling) else if (head != null && head.brokenFor > 0) Cause(Cause.Kind.Broken) else null
+        if (!filling || v.heldTicks >= WAIT_TICKS) return row(Trouble.Stuck, calendarDays(v.heldTicks.toLong()), 0, cause)
     }
     if (lost) {
         val to = when (v) { is Train -> v.target; is RoadVehicle -> v.target; is Ship -> v.target; else -> -1 }
@@ -399,6 +407,55 @@ private fun World.vehicleTrouble(v: Carrier, lost: Boolean, runs: RouteRuns): At
         return row(Trouble.Old, years.toLong(), life, why)
     }
     return null
+}
+
+/** Whether [v] stands at a stop its orders keep it at till it's full. */
+private fun fillingUp(v: Carrier): Boolean {
+    val o = v.orders.getOrNull(v.order) ?: return false
+    return v.waiting > 0 && running(v) && v.leftAt < 0 && v.leftFrom >= 0 && v.leftFrom == Order.station(o) && (Order.has(o, Order.FULL_LOAD) || Order.has(o, Order.FULL_LOAD_ANY))
+}
+
+/** The train at the front of those [t] is held behind, or null with none in its way. */
+private fun World.queueHead(t: Train): Train? {
+    var head: Train? = null
+    var cur = t
+    repeat(MOST_QUEUED) {
+        val next = if (cur.steps.isEmpty()) null else firstInWay(cur, eitherWay = true)
+        if (next == null || next === t) return head
+        head = next
+        if (!next.held || next.waiting > 0 || next.brokenFor > 0) return head
+        cur = next
+    }
+    return head
+}
+
+/** The road vehicle at the front of the queue [v] is in, or null with none ahead of it on its tile or the next. */
+private fun World.queueHead(v: RoadVehicle): RoadVehicle? {
+    var head: RoadVehicle? = null
+    var cur = v
+    repeat(MOST_QUEUED) {
+        val place = roadPlace(cur.at)
+        val exit = roadStepExit(cur.at)
+        val left = roadStepLength(cur.at) - cur.along
+        val after = roadPlaceAfter(cur.at)
+        var next: RoadVehicle? = null
+        var nearest = Int.MAX_VALUE
+        for (o in roadVehicles) {
+            if (o == null || o === cur || o.inDepot) continue
+            val gap = when {
+                roadPlace(o.at) == place && roadStepExit(o.at) == exit -> (left - (roadStepLength(o.at) - o.along)).takeIf { it > 0 }
+                roadPlace(o.at) == after && roadStepEntry(o.at) == Track.opposite(exit) -> left + o.along
+                else -> null
+            } ?: continue
+            if (gap < nearest) { nearest = gap; next = o }
+        }
+        val o = next ?: return head
+        if (o === v) return head
+        head = o
+        if (o.speed > 0 || o.waiting > 0 || o.brokenFor > 0) return head
+        cur = o
+    }
+    return head
 }
 
 /** [v] stood at a stop waiting to fill up for [WAIT_TICKS] or more, as far as when it got there is known. */
@@ -498,6 +555,8 @@ private const val FULL_SHARE = 90
 /** Ticks held before it's stuck, and waiting for a load before it's long: 10 and 60 work days. */
 private const val STUCK_TICKS = Calendar.TICKS_PER_DAY * 10
 private const val WAIT_TICKS = Calendar.TICKS_PER_DAY * 60L
+/** How many places ahead the front of a queue is looked for. */
+private const val MOST_QUEUED = 50
 private const val MUCH_CARGO = 200
 /** Breakdowns a work year that aren't worth a mention. */
 private const val FEW_BREAKDOWNS = 3

@@ -171,6 +171,7 @@ private fun causeText(k: Cause): String = when (k.kind) {
     Cause.Kind.HeadOn -> stringResource(Res.string.cause_head_on)
     Cause.Kind.Snow -> stringResource(Res.string.cause_snow)
     Cause.Kind.Broken -> stringResource(Res.string.cause_broken)
+    Cause.Kind.Filling -> stringResource(Res.string.cause_filling)
     Cause.Kind.Queue -> stringResource(Res.string.cause_queue, k.a)
     Cause.Kind.LittleCargo -> stringResource(Res.string.cause_little_cargo, cargoAmount(k.b, k.a))
     Cause.Kind.MixedLoad -> stringResource(Res.string.cause_mixed, cargoNames()[k.a])

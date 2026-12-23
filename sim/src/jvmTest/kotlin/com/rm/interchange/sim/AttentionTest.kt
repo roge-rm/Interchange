@@ -226,4 +226,24 @@ class AttentionTest {
         }
         assertEquals(vehicleRef(Autorenew.ROAD, 0), assertNotNull(stop, "never blocked").about)
     }
+
+    /** A bus queued behind one waiting for a full load isn't stuck till that's gone on long, and then says why. */
+    @Test
+    fun aBusBehindOneFillingUpSaysSo() {
+        val w = road(buses = 2)
+        for (id in 0..1) w.apply(Command.RoadOrder(0, id, Command.TrainOrder.ORDERS, intArrayOf(0 or Order.FULL_LOAD, 1)))
+        val day = Calendar.TICKS_PER_DAY
+        var ticks = 0
+        fun held() = w.roadVehicles.any { it!!.speed == 0 && it.waiting == 0 && !it.inDepot && it.heldTicks > day * 11 }
+        while (!held() && ticks++ < day * 400) w.step()
+        assertTrue(held(), "never queued")
+        val back = w.roadVehicles.first { it!!.waiting == 0 }!!
+        fun row() = w.needsAttention(0).firstOrNull { it.trouble == Trouble.Stuck && it.ref == vehicleRef(back) }
+        assertNull(row())
+        while (back.waiting == 0 && back.heldTicks < day * 61) w.step()
+        assertEquals(listOf(Cause.Kind.Filling), assertNotNull(row(), "held ${back.heldTicks}").causes.map { it.kind })
+        // Broken down in front instead.
+        w.roadVehicles.first { it !== back }!!.apply { waiting = 0; brokenFor = 50 }
+        assertEquals(listOf(Cause.Kind.Broken), assertNotNull(row()).causes.map { it.kind })
+    }
 }

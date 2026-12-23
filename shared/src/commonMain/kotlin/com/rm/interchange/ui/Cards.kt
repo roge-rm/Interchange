@@ -82,7 +82,7 @@ fun TrainCard(
     var editingFormation by remember(t.id) { mutableStateOf(false) }
     if (editingFormation && t.owner == me && t.inDepot && !t.wrecked) {
         Card(trainName(t), onClose, modifier) {
-            VehicleHeader(roster[t.engine], trainFormationName(roster, t), trainStatus(view, t), statusColour(false, trainWrong(t)))
+            VehicleHeader(roster[t.engine], trainFormationName(roster, t), trainStatus(view, t), statusColour(false, trainWrong(t)), t.kmh)
             TrainFormationEditor(
                 roster, t, year, funds, price, view.depots.firstOrNull { it.id == t.shed }?.wired == true,
                 apply = { send(Command.EditTrain(me, t.id, it)); editingFormation = false },
@@ -99,7 +99,7 @@ fun TrainCard(
         val mine = t.owner == me
         VehicleHeader(
             e, trainFormationName(roster, t),
-            doing, statusColour(t.wrecked, trainWrong(t)), if (mine) null else view.companies.getOrElse(t.owner) { "" },
+            doing, statusColour(t.wrecked, trainWrong(t)), t.kmh, if (mine) null else view.companies.getOrElse(t.owner) { "" },
         )
         VehicleStats(
             t.kmh, t.topSpeed, t.age, t.old, t.reliability, t.profitThisYear, t.profitLastYear,

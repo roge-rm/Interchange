@@ -200,7 +200,7 @@ fun ShipCard(view: WorldView, roster: Roster, v: ShipView, year: Int, funds: Lon
         val doing = shipStatus(view, v)
         val e = roster[v.model]
         val mine = v.owner == me
-        VehicleHeader(e, e.name(lang), doing, statusColour(false, shipWrong(v)), if (mine) null else view.companies.getOrElse(v.owner) { "" })
+        VehicleHeader(e, e.name(lang), doing, statusColour(false, shipWrong(v)), v.kmh, if (mine) null else view.companies.getOrElse(v.owner) { "" })
         VehicleStats(
             v.kmh, e.speed, v.age, false, v.reliability, v.profitThisYear, v.profitLastYear,
             if (v.capacity > 0) listOf(VehicleLoad(v.carries, v.load, v.capacity)) else emptyList(),
@@ -259,7 +259,7 @@ fun AircraftCard(view: WorldView, roster: Roster, v: AircraftView, year: Int, fu
     Card(aircraftName(v), onClose, modifier) {
         val doing = aircraftStatus(view, v)
         val mine = v.owner == me
-        VehicleHeader(e, e.name(lang), doing, statusColour(v.wrecked, aircraftWrong(v)), if (mine) null else view.companies.getOrElse(v.owner) { "" })
+        VehicleHeader(e, e.name(lang), doing, statusColour(v.wrecked, aircraftWrong(v)), v.kmh, if (mine) null else view.companies.getOrElse(v.owner) { "" })
         val gear = stringArrayResource(Res.array.gear_kinds)
         VehicleStats(
             v.kmh, e.speed, v.age, false, v.reliability, v.profitThisYear, v.profitLastYear,

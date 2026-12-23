@@ -114,10 +114,10 @@
     <string name="waiting_to_leave">Waiting to leave the depot</string>
     <string name="in_depot">In the depot</string>
     <string name="stopped">Stopped</string>
-    <string name="going_to_depot">Going to the depot, %1$d km/h</string>
+    <string name="going_to_depot">Going to the depot, %1$d\u00A0km/h</string>
     <string name="at_station">At %1$s</string>
     <string name="lost">Can't find a way</string>
-    <string name="heading_for">To %1$s, %2$d km/h</string>
+    <string name="heading_for">To %1$s, %2$d\u00A0km/h</string>
     <string name="no_stops">No stops</string>
     <string name="add_stops">Add stops</string>
     <string name="done_adding">Done adding</string>
@@ -128,7 +128,7 @@
     <string name="turn_round">Turn round</string>
     <string name="sell">Sell</string>
     <string name="depot">Depot</string>
-    <string name="engine_speed">%1$s %2$s, %3$d km/h</string>
+    <string name="engine_speed">%1$s %2$s, %3$d\u00A0km/h</string>
     <string name="wagons_count">%1$d wagons</string>
     <string name="fewer_vehicles">Fewer vehicles</string>
     <string name="more_vehicles">More vehicles</string>
@@ -494,7 +494,7 @@
         <item>West</item><item>Northwest</item><item>North</item><item>Northeast</item>
         <item>East</item><item>Southeast</item><item>South</item><item>Southwest</item>
     </string-array>
-    <string name="wind_speed">%1$s, %2$d km/h</string>
+    <string name="wind_speed">%1$s, %2$d\u00A0km/h</string>
     <string name="weather_now">Now</string>
     <string name="weather_ground">On the ground</string>
     <string name="weather_year">Time of year</string>
@@ -512,7 +512,7 @@
     <string name="news_snowbound">%1$s is stuck in a snowdrift</string>
     <string name="snow_depth">Snow</string>
     <string name="broken_down">Broken down</string>
-    <string name="going_for_service">Going for a service, %1$d km/h</string>
+    <string name="going_for_service">Going for a service, %1$d\u00A0km/h</string>
     <string name="renew_for">Renew for %1$s</string>
     <string name="replace">Replace</string>
     <string name="vehicle_value">Value</string>
@@ -606,7 +606,7 @@
     <string name="none_on_sale">None on sale here</string>
     <string name="in_the_ditch">Slid off the road, waiting for a tow</string>
     <string name="in_garage">In the garage</string>
-    <string name="going_to_garage">Going to the garage, %1$d km/h</string>
+    <string name="going_to_garage">Going to the garage, %1$d\u00A0km/h</string>
     <string name="to_garage">To garage</string>
     <string-array name="tire_kinds">
         <item>Summer tires</item><item>Winter tires</item><item>Chains</item>
@@ -634,8 +634,8 @@
     <string name="aircraft_n">Aircraft %1$d</string>
     <string name="in_shipyard">In the shipyard</string>
     <string name="in_hangar">In the hangar</string>
-    <string name="going_to_shipyard">Going to the shipyard, %1$d km/h</string>
-    <string name="going_to_hangar">Going to the hangar, %1$d km/h</string>
+    <string name="going_to_shipyard">Going to the shipyard, %1$d\u00A0km/h</string>
+    <string name="going_to_hangar">Going to the hangar, %1$d\u00A0km/h</string>
     <string name="to_shipyard">To shipyard</string>
     <string name="to_hangar">To hangar</string>
     <string name="iced_in">Held up by ice</string>
@@ -849,10 +849,10 @@
     </plurals>
     <string name="range_stat">%1$s km range</string>
     <string name="no_wagons_on_sale">No wagons on sale yet</string>
-    <string name="kmh">%1$d km/h</string>
+    <string name="kmh">%1$d\u00A0km/h</string>
     <string name="horsepower">%1$s hp</string>
     <string name="horsepower_dual">%1$s/%2$s hp</string>
-    <string name="kmh_dual">%1$d/%2$d km/h</string>
+    <string name="kmh_dual">%1$d/%2$d\u00A0km/h</string>
     <string name="kilonewtons">%1$d kN</string>
     <string name="on_sale_until">until %1$d</string>
     <string name="a_year">%1$s a year</string>
@@ -872,7 +872,7 @@
     </plurals>
     <string name="reliability">Reliability</string>
     <string name="breakdowns">Breakdowns</string>
-    <string name="speed_curve">%1$d km/h, curve %2$d</string>
+    <string name="curve_limit">Curve limit</string>
     <string name="tires">Tires</string>
     <string name="gear">Gear</string>
     <string name="range">Range</string>
@@ -1260,11 +1260,12 @@
     <string name="cause_not_paid">Full, but what it carries isn't being delivered</string>
     <string name="cause_long_stops">%1$d% of its time is spent at stops</string>
     <string name="cause_short">Short trips, %1$d tiles</string>
-    <string name="cause_slow">Slow, %1$d km/h where new ones do %2$d</string>
+    <string name="cause_slow">Slow, %1$d\u00A0km/h where new ones do %2$d</string>
     <string name="cause_aged">%1$d% of its working life is gone</string>
     <string name="cause_head_on">Facing another with no way round</string>
     <string name="cause_snow">Snowed in</string>
     <string name="cause_broken">Behind one that's broken down</string>
+    <string name="cause_filling">Behind one waiting for a full load</string>
     <string name="cause_queue">%1$d waiting for the same cargo</string>
     <string name="cause_little_cargo">Only %1$s loaded there last month</string>
     <string name="cause_mixed">Full but for %1$s</string>

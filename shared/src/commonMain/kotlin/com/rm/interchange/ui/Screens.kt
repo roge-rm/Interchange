@@ -1262,20 +1262,20 @@ private fun CompanyTable(world: World, rows: List<CompanyRow>, settings: Setting
     // The takeover asked for once, by company.
     var sure by remember { mutableIntStateOf(-1) }
     val columns = listOfNotNull<TableColumn<CompanyRow>>(
-        TableColumn("rank", stringResource(Res.string.rank), 44.dp, end = true, value = { r -> r.rank.takeIf { !r.company.gone } }) { if (!it.company.gone) Cell(it.rank.toString(), end = true) },
-        TableColumn("name", stringResource(Res.string.column_name), 130.dp, 2f, value = { it.company.name.lowercase() }) {
+        TableColumn("rank", stringResource(Res.string.rank), 36.dp, end = true, value = { r -> r.rank.takeIf { !r.company.gone } }) { if (!it.company.gone) Cell(it.rank.toString(), end = true) },
+        TableColumn("name", stringResource(Res.string.column_name), 150.dp, 4f, value = { it.company.name.lowercase() }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Badge(Glyph.Home, if (it.company.gone) null else com.rm.interchange.map.companyColour(it.company.id), it.company.insignia, 24.dp)
-                Cell(it.company.name, if (it.company.gone) c.textDim else c.text)
+                Cell(it.company.name, if (it.company.gone) c.textDim else c.text, tip = true)
             }
         },
-        TableColumn("owner", stringResource(Res.string.column_owner), 140.dp, 1.4f, value = { it.owner.lowercase() }) { r ->
+        TableColumn("owner", stringResource(Res.string.column_owner), 140.dp, 1f, value = { it.owner.lowercase() }) { r ->
             if (r.owner.isNotEmpty()) SmallButton(r.owner, strong = false, enabled = true) { onOwner(r.company.id) }
         },
         TableColumn("feels", stringResource(Res.string.column_feels), 64.dp, 0.4f, value = { it.feeling?.feel }) { r ->
             r.feeling?.let { Cell(feelingWord(it.feel), feelingColour(it.feel) ?: c.textDim) }
         },
-        TableColumn("based", stringResource(Res.string.column_based), 90.dp, 2f, value = { r -> if (r.company.id == me) "" else r.home?.name?.lowercase() }) { r ->
+        TableColumn("based", stringResource(Res.string.column_based), 90.dp, 3f, value = { r -> if (r.company.id == me) "" else r.home?.name?.lowercase() }) { r ->
             val home = r.home
             Cell(
                 when {
@@ -1284,11 +1284,11 @@ private fun CompanyTable(world: World, rows: List<CompanyRow>, settings: Setting
                     r.company.id == me -> yours
                     home != null -> listOf(home.name, styles.getOrElse(r.style) { "" }).filter { it.isNotEmpty() }.joinToString(", ")
                     else -> ""
-                }, c.textDim,
+                }, c.textDim, tip = true,
             )
         },
-        TableColumn("value", stringResource(Res.string.stat_value), 84.dp, 1f, end = true, value = { r -> r.worth.takeIf { !r.company.gone } }) { if (!it.company.gone) MoneyCell(it.worth) },
-        TableColumn("money", stringResource(Res.string.stat_money), 84.dp, 1f, end = true, value = { r -> r.company.money.takeIf { !r.company.gone } }) { if (!it.company.gone) MoneyCell(it.company.money) },
+        TableColumn("value", stringResource(Res.string.stat_value), 84.dp, 0.5f, end = true, value = { r -> r.worth.takeIf { !r.company.gone } }) { if (!it.company.gone) MoneyCell(it.worth) },
+        TableColumn("money", stringResource(Res.string.stat_money), 84.dp, 0.5f, end = true, value = { r -> r.company.money.takeIf { !r.company.gone } }) { if (!it.company.gone) MoneyCell(it.company.money) },
         TableColumn("vehicles", stringResource(Res.string.stat_vehicles), 62.dp, end = true, value = { it.vehicles }) { if (!it.company.gone) Cell(Numbers.grouped(it.vehicles.toLong()), end = true) },
         TableColumn("stations", stringResource(Res.string.stat_stations), 62.dp, end = true, value = { it.stations }) { if (!it.company.gone) Cell(Numbers.grouped(it.stations.toLong()), end = true) },
         // Only with something to buy.
@@ -1306,7 +1306,7 @@ private fun CompanyTable(world: World, rows: List<CompanyRow>, settings: Setting
             }
         },
     )
-    Window(stringResource(Res.string.companies), onClose, Glyph.Briefcase, maxWidth = 1040.dp, share = TABLE_SHARE, scrollable = false) {
+    Window(stringResource(Res.string.companies), onClose, Glyph.Briefcase, maxWidth = 1240.dp, share = 0.9f, scrollable = false) {
         Column(verticalArrangement = Arrangement.spacedBy(KitSpace.Gap)) {
             world.companies.getOrNull(me)?.takeIf { !it.gone }?.let { own ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
