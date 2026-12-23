@@ -566,9 +566,9 @@ fun TogglePill(text: String, on: Boolean, modifier: Modifier = Modifier, onChang
             .padding(horizontal = 6.dp, vertical = if (dense) 5.dp else 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        // In the corner, so the words keep their room.
+        // The words keep clear of the tick at the end, on or off, so they don't move when it's ticked.
         if (on) GlyphIcon(Glyph.Tick, c.text, Modifier.align(Alignment.TopEnd).size(10.dp))
-        Text(text, color = c.text, style = KitType.Body, textAlign = TextAlign.Center, maxLines = 2)
+        Text(text, Modifier.padding(horizontal = 11.dp), color = c.text, style = KitType.Body, textAlign = TextAlign.Center, maxLines = 2)
     }
 }
 

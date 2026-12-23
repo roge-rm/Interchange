@@ -112,6 +112,8 @@ compose.desktop {
     application {
         mainClass = "com.rm.interchange.desktop.MainKt"
         jvmArgs += listOf("-Djava.library.path=${nativeBuild.get().asFile.absolutePath}", "--enable-native-access=ALL-UNNAMED")
+        // What the libraries need that the image's cut-down Java leaves out, from the suggestRuntimeModules task.
+        nativeDistributions { modules("java.instrument", "jdk.management", "jdk.unsupported") }
     }
 }
 tasks.matching { it.name == "run" }.configureEach { dependsOn(buildEngine) }
