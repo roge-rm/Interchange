@@ -118,16 +118,15 @@ class RoadSpanShowcase {
         File(out, "road_spans.txt").writeText(notes.toString())
     }
 
-    /** Loads every save under the folder -Pinterchange.oldSaves names, runs it on and saves it again. Skipped without it. */
+    /** Loads every save -Pinterchange.oldSaves names, runs it on and saves it again; both go on the same. */
     @Test
     fun oldSavesLoad() {
-        val dir = System.getProperty("interchange.oldSaves")?.let { File(it) } ?: return
-        val files = dir.walk().filter { it.extension == "ichg" }.sorted().toList()
-        assertTrue(files.isNotEmpty())
-        for (f in files) {
+        for (f in givenSaves()) {
             val w = Save.read(f.readBytes())
             repeat(1000) { w.step() }
             val again = Save.read(Save.write(w))
+            assertEquals(w.checksum(), again.checksum(), f.name)
+            repeat(1000) { w.step(); again.step() }
             assertEquals(w.checksum(), again.checksum(), f.name)
             println("${f.name} day ${w.day} spans ${w.spans.size} road ${w.spans.count { it?.road == true }}")
         }

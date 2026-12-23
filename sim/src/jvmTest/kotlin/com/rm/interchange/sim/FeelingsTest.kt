@@ -1,6 +1,5 @@
 package com.rm.interchange.sim
 
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -262,15 +261,13 @@ class FeelingsTest {
         assertTrue(races > 0, "no rival went for a contract")
     }
 
-    /** Every save under the folder -Pinterchange.oldSaves names loads, names its owners and keeps step with a copy. Skipped without it. */
+    /** Every save -Pinterchange.oldSaves names loads, names its owners and keeps step with a copy. */
     @Test
     fun oldSavesLoad() {
-        val dir = System.getProperty("interchange.oldSaves")?.let { File(it) } ?: return
-        val files = dir.walk().filter { it.extension == "ichg" }.sorted().toList()
-        assertTrue(files.isNotEmpty())
-        for (f in files) {
+        for (f in givenSaves()) {
             val w = Save.read(f.readBytes())
             val copy = Save.read(Save.write(w))
+            assertEquals(w.checksum(), copy.checksum(), f.name)
             assertTrue(w.rivals.all { w.companies[it.company].gone || w.companies[it.company].owner.isNotEmpty() })
             repeat(Calendar.TICKS_PER_DAY * 70) { w.step(); copy.step() }
             assertEquals(w.checksum(), copy.checksum(), f.name)

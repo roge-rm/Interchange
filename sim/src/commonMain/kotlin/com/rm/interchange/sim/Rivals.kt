@@ -1038,6 +1038,8 @@ private fun World.runRailJob(r: Rival, c: Company, job: RailJob): Tried? {
 
 /** Whether another company's station already takes cargo [cg] from [ind]. */
 internal fun World.servedByOthers(ind: Industry, cg: Int, company: Int): Boolean {
+    // Asked at any tick, as a railway or ship job ends, so on a just loaded copy the reach may not be worked out yet.
+    if (catchmentDirty && !looking) workOutCatchment()
     // Hard rivals go after what the player carries.
     val hard = settings.rivalLevel == RivalLevel.HARD
     return industryStations[ind.id].orEmpty().any { id ->

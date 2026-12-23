@@ -130,15 +130,27 @@ internal fun World.recordsChecksum(mix: (Long) -> Unit) {
     for (c in companies) {
         val r = c.record
         for (i in r.delivered.indices) if (r.delivered[i] != 0L) { mix(1000L + i); mix(r.delivered[i]) }
+        for (i in r.deliveredBefore.indices) if (r.deliveredBefore[i] != 0L) { mix(1700L + i); mix(r.deliveredBefore[i]) }
+        if (r.since != 0) { mix(1800L + c.id); mix(r.since.toLong()) }
+        if (r.people != 0L || r.freight != 0L) { mix(1900L + c.id); mix(r.people); mix(r.freight) }
         for (y in r.years) { mix(y.year.toLong()); mix(y.value); mix(y.profit); mix(y.people); mix(y.freight) }
         for ((i, d) in r.reached.withIndex()) if (d >= 0) { mix(1100L + i); mix(d.toLong()) }
-        for (d in r.decades) { mix(d.year.toLong()); mix(d.rank.toLong()); mix(d.best?.profit ?: 0L); mix(d.worst?.profit ?: 0L); mix(d.town.toLong()) }
-        if (r.winter) { mix(1200L + c.id); mix(r.winterRuns.toLong()) }
+        for (d in r.decades) {
+            mix(d.from.toLong()); mix(d.year.toLong()); mix(d.rank.toLong()); mix(d.of.toLong()); mix(d.value); mix(d.profit)
+            for (v in listOf(d.best, d.worst)) if (v == null) mix(0L) else { mix(v.ref.toLong()); mix(v.model.toLong()); mix(v.number.toLong()); mix(v.profit); for (ch in v.name) mix(ch.code.toLong()) }
+            mix(d.town.toLong()); mix(d.townFrom.toLong()); mix(d.townTo.toLong()); for (n in d.cargo) mix(n)
+        }
+        if (r.borrowed) mix(2000L + c.id)
+        if (r.winter || r.winterSnow || r.winterRuns != 0) { mix(1200L + c.id); mix(if (r.winter) 1L else 0L); mix(r.winterRuns.toLong()); mix(if (r.winterSnow) 1L else 0L) }
     }
     for (list in fleets) for (v in list) if (v != null) {
+        val log = v.log
+        if (log.years.isNotEmpty() || log.before != 0L) { mix(2100L + v.id); mix(log.lastYear.toLong()); mix(log.before); mix(log.best); mix(log.broken.toLong()); for (y in log.years) mix(y) }
+        if (log.delivered) mix(2200L + v.id)
         for (e in v.log.events) if (e.kind != VehicleEvent.AS_NEW) { mix(1300L + e.kind); mix(e.day.toLong()); mix(e.value.toLong()) }
         if (v.name.isNotEmpty()) { mix(1400L + v.id); for (ch in v.name) mix(ch.code.toLong()) }
     }
+    for (t in towns) { if (t.monthStart >= 0) mix(2300L + t.monthStart); if (t.decadeStart >= 0) mix(2400L + t.decadeStart) }
     for (t in towns) if (t.renamed) { mix(1500L + t.id); for (ch in t.name) mix(ch.code.toLong()) }
     for (s in stations) if (s != null && s.renamed) { mix(1600L + s.id); for (ch in s.name) mix(ch.code.toLong()) }
 }

@@ -96,7 +96,7 @@ interface Carrier {
     var chargeTile: Int
 }
 
-/** A step of road: [tile], the edge come in at and the edge leaving by. With [ROAD_UP] it's on a span. */
+/** A step of road: [tile], the edge come in at and the edge leaving by, 28 bits at most. With [ROAD_UP] it's on a span. */
 fun roadStep(tile: Int, entry: Int, exit: Int) = (tile shl 4) or (entry shl 2) or exit
 fun roadStepTile(s: Int) = (s and ROAD_UP - 1) ushr 4
 fun roadStepEntry(s: Int) = (s shr 2) and 3
@@ -904,7 +904,7 @@ internal fun World.planRoadRoute(v: RoadVehicle): IntArray? {
 }
 
 /** Set in a road search step once the way has been off the stops of the station a vehicle is leaving to call again. */
-private const val ROAD_OFF = 1 shl 28
+private const val ROAD_OFF = 1 shl 29
 
 private fun World.roadRouteCost(s: Int) = roadStepLength(s) / FIX * 110 / minOf(Surface.SPEED[roadSurface(s)], roadSpanOf(s)?.let { Spans.ROAD_SPEED[it.style] } ?: 110) +
     if (roadStepEntry(s) == roadStepExit(s)) U_TURN else 0

@@ -38,6 +38,8 @@ kotlin {
 tasks.withType<Test>().configureEach {
     val asked = providers.gradlePropertiesPrefixedBy("interchange.").get()
     for ((k, v) in asked) systemProperty(k, v.toString())
+    // A 4096 map and a loaded copy of it take about 2 GB.
+    maxHeapSize = "3g"
     if (asked.isNotEmpty()) {
         maxHeapSize = "6g"
         // The runs write their tables outside the task's outputs, so they always run.

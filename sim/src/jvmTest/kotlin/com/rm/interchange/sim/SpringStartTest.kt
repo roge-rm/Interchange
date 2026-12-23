@@ -123,13 +123,34 @@ class SpringStartTest {
         assertEquals(0, b.settings.startDay)
         assertEquals(20, b.day)
         assertEquals(a.checksum(records = false), b.checksum(records = false))
-        val old = java.io.File(System.getProperty("interchange.save") ?: return)
-        val x = Save.read(old.readBytes())
-        val y = Save.read(old.readBytes())
-        println("${old.name}: ${x.startYear} day ${x.day}, ${x.width}x${x.height}, checksum ${x.checksum(records = false)}")
-        assertEquals(0, x.settings.startDay)
-        repeat(5 * Calendar.TICKS_PER_DAY) { x.step(); y.step() }
-        assertEquals(x.checksum(records = false), y.checksum(records = false))
+        val from = a.day
+        repeat(5 * Calendar.TICKS_PER_DAY) { b.step() }
+        assertEquals(from + 5, b.day)
+    }
+
+    /**
+     * Real saves from 0.17.0 or before, named by -Pinterchange.oldSaves, keep their date: the year is still counted from
+     * 1 January. Each checksum is printed, to hold against what 0.17.0 makes of the same file. With
+     * -Pinterchange.oldChecksums=name:checksum,... they have to match.
+     */
+    @Test
+    fun realGamesFromBeforeKeepTheirDate() {
+        val asked = System.getProperty("interchange.oldChecksums")?.split(',')?.associate { it.substringBefore(':') to it.substringAfter(':').toLong() }
+        for (old in givenSaves()) {
+            val bytes = old.readBytes()
+            assertTrue(savedVersion(bytes) <= SAVE_0_17, "$old is from after 0.17.0")
+            val x = Save.read(bytes)
+            println("OLD ${old.name}: version ${savedVersion(bytes)}, ${x.startYear} day ${x.day}, ${x.width}x${x.height}, checksum ${x.checksum(records = false)}")
+            if (asked != null) assertEquals(asked[old.name], x.checksum(records = false), old.name)
+            assertEquals(0, x.settings.startDay)
+            assertEquals((x.tick / x.dayTicks).toInt(), x.day)
+            assertEquals(x.workDay, x.workedDays)
+            val y = Save.read(Save.write(x))
+            val from = x.day
+            repeat(5 * x.dayTicks) { x.step(); y.step() }
+            assertEquals(from + 5, x.day)
+            assertEquals(x.checksum(), y.checksum(), old.name)
+        }
     }
 
     @Test

@@ -16,7 +16,7 @@ package com.rm.interchange.sim
  */
 object Save {
     private val MAGIC = "ICHG".encodeToByteArray()
-    const val VERSION = 80
+    const val VERSION = 81
 
     /** A vehicle's [built] day as saved by [version]: work days from 36, calendar days before. */
     private fun World.builtOut(built: Int, version: Int) = if (version >= 36) built else built / settings.dayLength
@@ -157,12 +157,12 @@ object Save {
                 if (version >= 42) w.int(v.shared)
                 if (version >= 43) { w.int(v.gap); w.long(v.departed) }
                 if (version >= 45) w.int(v.group)
-                w.bool(v.inDepot); w.bool(v.running); w.int(v.waiting); w.int(v.at); w.int(v.along); w.int(v.speed)
+                w.bool(v.inDepot); w.bool(v.running); w.int(v.waiting); w.int(if (version >= 81) v.at else roadStepAs80(v.at)); w.int(v.along); w.int(v.speed)
                 writeCargo(w, v.cargo, version); w.long(v.profitThisYear); w.long(v.profitLastYear)
                 w.ints(v.orders.toIntArray()); w.int(v.order); w.bool(v.toDepot)
                 val r = v.route
                 w.bool(r != null)
-                if (r != null) w.ints(r)
+                if (r != null) w.ints(if (version >= 81) r else IntArray(r.size) { roadStepAs80(r[it]) })
                 w.int(v.routeAt); w.long(v.lostUntil); w.int(builtOut(v.built, version)); w.int(v.serviced); w.int(v.reliability); w.int(v.breakdowns); w.int(v.brokenFor)
                 w.bool(v.servicing); w.bool(v.service); w.int(v.tires); w.bool(v.seasonalTires); w.bool(v.slid)
                 if (version >= 39) w.int(v.wreckedFor)
@@ -684,6 +684,7 @@ object Save {
                     if (version >= 43) { v.gap = r.int(); v.departed = r.long() }
                     if (version >= 45) v.group = r.int()
                     v.inDepot = r.bool(); v.running = r.bool(); v.waiting = r.int(); v.at = r.int(); v.along = r.int(); v.speed = r.int()
+                    if (version in 79..80) v.at = roadStepFrom80(v.at)
                     // Turning round on the road was 8 * FIX long before 52.
                     if (version < 52 && roadStepEntry(v.at) == roadStepExit(v.at) && !depotTiles.containsKey(roadStepTile(v.at))) {
                         v.along = (v.along.coerceIn(0, 8 * FIX).toLong() * U_TURN_LENGTH / (8 * FIX)).toInt()
@@ -691,6 +692,7 @@ object Save {
                     readCargo(r, v.cargo, version, cargoCount); v.profitThisYear = r.long(); v.profitLastYear = r.long()
                     v.orders += r.ints().toList(); v.order = r.int(); v.toDepot = r.bool()
                     v.route = if (r.bool()) r.ints() else null
+                    if (version in 79..80) v.route?.let { a -> for (k in a.indices) a[k] = roadStepFrom80(a[k]) }
                     v.routeAt = r.int(); v.lostUntil = r.long(); v.built = r.int(); v.serviced = r.int(); v.reliability = r.int(); v.breakdowns = r.int(); v.brokenFor = r.int()
                     v.servicing = r.bool(); v.service = r.bool(); v.tires = r.int(); v.seasonalTires = r.bool(); v.slid = r.bool()
                     if (version >= 39) v.wreckedFor = r.int()

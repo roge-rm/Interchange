@@ -283,6 +283,7 @@ internal fun World.aimedAt(r: Rival, cargo: Int): Int = contracts.firstOrNull { 
 private fun World.rivalsAfter(k: Contract) {
     class Entry(val r: Rival, val rank: Int)
     val entries = ArrayList<Entry>()
+    if (catchmentDirty) workOutCatchment()
     // Who already serves the place it's for, a bit a company.
     var there = 0
     for (s in stations) {

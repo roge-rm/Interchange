@@ -78,6 +78,42 @@ class RoadSpanTest {
         assertEquals(w.checksum(), again.checksum())
     }
 
+    /** Saves of version 79 and 80 marked a deck with a lower bit. */
+    @Test
+    fun aSaveFromVersion80WithABusOnTheDeckGoesOnTheSame() {
+        val w = bridged()
+        val bus = w.buy("new_look")
+        repeat(4) { w.buy("new_look"); repeat(400) { w.step() } }
+        while (!roadStepUp(bus.at)) w.step()
+        for (version in 79..80) {
+            val old = Save.read(Save.write(w, version))
+            assertEquals(w.roadVehicles.map { it!!.at }, old.roadVehicles.map { it!!.at })
+            assertEquals(w.roadVehicles.map { it!!.route?.toList() }, old.roadVehicles.map { it!!.route?.toList() })
+            assertTrue(old.roadVehicles.any { v -> v!!.route.orEmpty().any { roadStepUp(it) } })
+            assertEquals(w.checksum(), old.checksum())
+            val now = Save.read(Save.write(w))
+            repeat(3000) { now.step(); old.step() }
+            assertEquals(now.checksum(), old.checksum())
+        }
+    }
+
+    @Test
+    fun aVehicleOnADeckIsOnTheBridgeOwnersRoad() {
+        val w = bridged()
+        for (name in listOf("Bridge", "Road")) w.apply(Command.NewCompany(w.companies.size, name))
+        for (c in 1..2) w.rivals += Rival(c, -1)
+        val bus = w.buy("new_look")
+        while (!roadStepUp(bus.at)) w.step()
+        w.spans[0]!!.owner = 1
+        w.roadOwner[roadStepTile(bus.at)] = 2
+        w.feelingsMonth()
+        assertEquals(Why.ROADS, w.rivals[0].feelings.why[0])
+        assertTrue(w.rivals[0].feelings.feel[0] < 0)
+        assertEquals(0, w.rivals[1].feelings.feel[0])
+    }
+
+    private fun IntArray?.orEmpty() = this ?: IntArray(0)
+
     @Test
     fun twoRunsAreTheSame() {
         fun run(): Long {

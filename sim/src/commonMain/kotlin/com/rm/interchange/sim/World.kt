@@ -533,7 +533,7 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
      * A hash of the whole world. Players compare it to find a copy that's gone
      * out of step. Each band of rows is hashed on its own, across the cores,
      * and the bands put together in order. Without [records] it leaves out names given, what's kept of the past
-     * and rivals' feelings, which a save from before 78 doesn't have.
+     * and rivals' feelings, which a save from before 78 doesn't have, and who owns each span, which 0.17.0 left out.
      */
     fun checksum(records: Boolean = true): Long {
         val bands = LongArray(height)
@@ -680,7 +680,7 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
         for (v in ships) if (v != null) { mix(v.id.toLong()); mix(v.x.toLong()); mix(v.y.toLong()); mix(v.speed.toLong()); mix(v.waiting.toLong()); for (c in v.cargo) for (p in c) mix(p.count.toLong()) }
         for (a in airports) if (a != null) { mix(a.id.toLong()); mix(a.station.toLong()); mix(if (a.ils) 1L else 0L); mix(if (a.deice) 1L else 0L) }
         for (v in aircraft) if (v != null) { mix(v.id.toLong()); mix(v.x.toLong()); mix(v.y.toLong()); mix(v.altitude.toLong()); mix(v.heading.toLong()); mix(v.landing.toLong()); mix(v.route.toLong()); mix(v.node.toLong()); mix(v.stand.toLong()); mix(v.state.toLong()); mix(v.waiting.toLong()); for (c in v.cargo) for (p in c) mix(p.count.toLong()) }
-        for (s in spans) if (s != null) { mix(s.x0.toLong()); mix(s.y0.toLong()); mix(s.x1.toLong()); mix(s.y1.toLong()); mix(s.height.toLong()); if (s.road) mix(1000L + s.roadKind) }
+        for (s in spans) if (s != null) { mix(s.x0.toLong()); mix(s.y0.toLong()); mix(s.x1.toLong()); mix(s.y1.toLong()); mix(s.height.toLong()); if (records) mix(s.owner.toLong()); if (s.road) mix(1000L + s.roadKind) }
         for (t in trains) if (t != null) {
             mix(t.formation.size.toLong())
             for (car in t.formation) { mix(car.model.toLong()); mix(car.cargo.toLong()) }

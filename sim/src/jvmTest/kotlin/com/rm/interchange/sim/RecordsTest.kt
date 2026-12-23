@@ -133,12 +133,60 @@ class RecordsTest {
         assertEquals(r.reached.toList(), c.companies[0].record.reached.toList())
     }
 
+    /** Every part of the records that's saved shows in the checksum, so a copy that differs in one is found out. */
+    @Test
+    fun theChecksumTakesInEveryRecord() {
+        val w = line(1967, rivals = 1)
+        w.days(365 + 3)
+        // A span too, for its owner.
+        w.spans += Span(w.spans.size, 0, false, Spans.TRUSS, 1, 1, 5, 1, 4)
+        val bytes = Save.write(w)
+        val was = w.checksum()
+        fun row(d: DecadeRow, from: Int = d.from, of: Int = d.of, value: Long = d.value, profit: Long = d.profit, best: VehicleResult? = d.best, townTo: Int = d.townTo, cargo: LongArray = d.cargo) =
+            DecadeRow(from, d.year, d.rank, of, value, profit, best, d.worst, d.town, d.townFrom, townTo, cargo)
+        fun decade(change: (DecadeRow) -> DecadeRow): (World) -> Unit = { x -> x.companies[0].record.decades.let { it[0] = change(it[0]) } }
+        val v = w.roadVehicles.indexOfFirst { it != null && it.log.years.isNotEmpty() }
+        val list = if (v >= 0) 1 else 0
+        val at = if (v >= 0) v else w.trains.indexOfFirst { it != null && it.log.years.isNotEmpty() }
+        fun log(change: (VehicleLog) -> Unit): (World) -> Unit = { x -> change(x.fleets[list][at]!!.log) }
+        val changes = mapOf<String, (World) -> Unit>(
+            "span owner" to { it.spans.last()!!.owner = 1 },
+            "since" to { it.companies[0].record.since++ },
+            "delivered" to { it.companies[0].record.delivered[0]++ },
+            "delivered before" to { it.companies[0].record.deliveredBefore[0]++ },
+            "people" to { it.companies[0].record.people++ },
+            "freight" to { it.companies[0].record.freight++ },
+            "borrowed" to { x -> x.companies[0].record.let { it.borrowed = !it.borrowed } },
+            "winter" to { x -> x.companies[0].record.let { it.winter = !it.winter } },
+            "winter runs" to { it.companies[0].record.winterRuns++ },
+            "winter snow" to { x -> x.companies[0].record.let { it.winterSnow = !it.winterSnow } },
+            "decade from" to decade { row(it, from = it.from - 1) },
+            "decade of" to decade { row(it, of = it.of + 1) },
+            "decade value" to decade { row(it, value = it.value + 1) },
+            "decade profit" to decade { row(it, profit = it.profit + 1) },
+            "decade best" to decade { d -> row(d, best = d.best!!.let { VehicleResult(it.ref, it.name + "x", it.number, it.model, it.profit) }) },
+            "decade town" to decade { row(it, townTo = it.townTo + 1) },
+            "decade cargo" to decade { d -> row(d, cargo = d.cargo.copyOf().also { it[0]++ }) },
+            "town at month start" to { it.towns[0].monthStart++ },
+            "town at decade start" to { it.towns[0].decadeStart++ },
+            "vehicle years" to log { it.years[0]++ },
+            "vehicle last year" to log { it.lastYear++ },
+            "vehicle years before" to log { it.before++ },
+            "vehicle best" to log { it.best++ },
+            "vehicle delivered" to log { it.delivered = !it.delivered },
+            "vehicle broken" to log { it.broken++ },
+        )
+        val missed = changes.filter { (_, change) -> Save.read(bytes).also(change).checksum() == was }.keys
+        assertEquals(emptySet(), missed)
+    }
+
     @Test
     fun anOlderSaveStartsQuietly() {
         val a = line()
-        val before = a.checksum()
+        val before = a.checksum(records = false)
         val old = Save.write(a, version = 77)
         val b = Save.read(old)
+        assertEquals(before, b.checksum(records = false), "loaded differently")
         val told = b.news.count { it.kind == News.MILESTONE }
         assertEquals(CompanyRecord.BEFORE, b.reached(Milestone.FIRST_DELIVERY))
         assertEquals(CompanyRecord.BEFORE, b.reached(Milestone.YEAR_PROFIT))
@@ -149,7 +197,7 @@ class RecordsTest {
         b.days(730)
         for (m in had) if (b.reached(m) >= 0) println("again: $m at ${b.reached(m)}")
         assertTrue(had.none { b.reached(it) >= 0 }, "told again: ${had.filter { b.reached(it) >= 0 }}")
-        assertTrue(told == 0 || before != 0L)
+        assertEquals(0, told, "told of what it had done before")
         val c = Save.read(old)
         val d = Save.read(old)
         assertEquals(c.checksum(), d.checksum())
@@ -192,20 +240,23 @@ class RecordsTest {
         assertEquals(w.checksum(), c.checksum())
     }
 
-    /** Real saves, with -Dinterchange.saves naming them: they load, start quietly, run alike, and what the records add. */
+    /** Real saves from 0.17.0 or before, named by -Pinterchange.oldSaves: they load, start quietly, run alike, and what the records add. */
     @Test
     fun realSaves() {
-        for (path in (System.getProperty("interchange.saves") ?: return).split(',')) {
-            val bytes = java.io.File(path).readBytes()
+        for (file in givenSaves()) {
+            val bytes = file.readBytes()
+            assertTrue(savedVersion(bytes) <= SAVE_0_17, "$file is from after 0.17.0")
             val a = Save.read(bytes)
             val b = Save.read(bytes)
             assertTrue(a.companies.all { c -> c.record.reached.none { it >= 0 } })
+            assertEquals(0, a.news.count { it.kind == News.MILESTONE })
+            assertEquals(a.checksum(), b.checksum())
             val had = a.companies[0].record.reached.count { it == CompanyRecord.BEFORE }
             val v77 = Save.write(a, version = 77).size
             val v78 = Save.write(a).size
             a.days(400); b.days(400)
             assertEquals(a.checksum(), b.checksum())
-            println("SAVE ${path.substringAfterLast('/')} ${a.startYear} day ${a.day}: $had had, then ${Milestone.entries.filter { a.reached(it) >= 0 }}, $v77 to $v78 bytes, 400 days on ${Save.write(a, version = 77).size} to ${Save.write(a).size}")
+            println("SAVE ${file.name} ${a.startYear} day ${a.day}: $had had, then ${Milestone.entries.filter { a.reached(it) >= 0 }}, $v77 to $v78 bytes, 400 days on ${Save.write(a, version = 77).size} to ${Save.write(a).size}")
             // As full as it gets: 200 years, each vehicle with all its years and events.
             var x = 1
             fun rnd(n: Int): Int { x = x * 1103515245 + 12345; return (x ushr 8) % n }

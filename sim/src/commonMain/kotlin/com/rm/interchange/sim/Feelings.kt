@@ -142,6 +142,7 @@ internal fun World.feelForgotten(id: Int) {
 /** The end of each month of work: feelings fade, and what goes on between companies moves them. */
 internal fun World.feelingsMonth() {
     if (rivals.isEmpty()) return
+    if (catchmentDirty) workOutCatchment()
     val n = minOf(companies.size, MAX_COMPANIES)
     // Towns each company calls at for passengers, a bit a company by town.
     val serves = IntArray(towns.size)
@@ -153,7 +154,8 @@ internal fun World.feelingsMonth() {
     val onRoads = IntArray(n)
     for (v in roadVehicles) {
         if (v == null || v.inDepot || v.owner !in 0 until n) continue
-        val o = roadOwner[roadStepTile(v.at)].toInt()
+        // On a deck or in a tunnel it's the span's owner's road, whoever has the one beneath.
+        val o = roadSpanOf(v.at)?.owner ?: roadOwner[roadStepTile(v.at)].toInt()
         if (o in 0 until n && o != v.owner) onRoads[o] = onRoads[o] or (1 shl v.owner)
     }
     val onTrack = IntArray(n)
@@ -272,6 +274,8 @@ internal class Leaning(private val towns: IntArray, private val industries: IntA
 internal fun World.leaningOf(r: Rival): Leaning? {
     val f = r.feelings.feel
     if (f.none { it <= GRUDGE || it >= RESPECT }) return null
+    // Asked at any tick, as a railway or ship job ends, so on a just loaded copy the reach may not be worked out yet.
+    if (catchmentDirty && !looking) workOutCatchment()
     val byTown = IntArray(towns.size)
     val byIndustry = IntArray(industries.size)
     for (s in stations) {

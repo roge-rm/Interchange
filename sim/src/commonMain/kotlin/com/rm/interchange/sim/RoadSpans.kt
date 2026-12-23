@@ -31,9 +31,24 @@ internal fun World.spanTiles(s: Span): List<Int> {
     return (0..s.length + 1).map { index(s.x0 + dx * it, s.y0 + dy * it) }
 }
 
-/** Set in a road step that's on a deck or in a tunnel. */
-const val ROAD_UP = 1 shl 27
+/** Set in a road step that's on a deck or in a tunnel. A step on the biggest map, 4096 by 4096, fills the 28 bits below. */
+const val ROAD_UP = 1 shl 28
 fun roadStepUp(s: Int) = s and ROAD_UP != 0
+
+/** [ROAD_UP] in saves of version 79 and 80, where the biggest map's tiles ran into it. */
+internal const val ROAD_UP_80 = 1 shl 27
+
+/** Road step [s] from a save of version 79 or 80 as it is now. On a map with tiles that far on, it's up only where there's a deck. */
+internal fun World.roadStepFrom80(s: Int): Int {
+    if (s and ROAD_UP_80 == 0) return s
+    val low = s xor ROAD_UP_80
+    if (width * height <= ROAD_UP_80 ushr 4 || roadDeckAt(roadStepTile(low)) != null) return low or ROAD_UP
+    val tile = roadStepTile(s)
+    return if (tile in road.indices && road[tile].toInt() == 0 && roadDeckAt(tile) != null) s or ROAD_UP else s
+}
+
+/** Road step [s] as saves of version 79 and 80 have it, for tests reading them. */
+internal fun roadStepAs80(s: Int): Int = if (roadStepUp(s)) s xor ROAD_UP or ROAD_UP_80 else s
 
 /** The key of the place a road step is in: its tile, the level told apart. */
 fun roadPlace(s: Int) = if (roadStepUp(s)) -roadStepTile(s) - 1 else roadStepTile(s)
