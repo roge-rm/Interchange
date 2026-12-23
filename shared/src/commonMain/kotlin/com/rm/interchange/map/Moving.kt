@@ -18,6 +18,10 @@ import com.rm.interchange.sim.SpanView
 import com.rm.interchange.sim.Spans
 import com.rm.interchange.sim.edgeHeight
 import com.rm.interchange.sim.rampEdge
+import com.rm.interchange.sim.Surface
+import com.rm.interchange.sim.TRAM
+import com.rm.interchange.sim.oneWayOf
+import com.rm.interchange.sim.surfaceOf
 import com.rm.interchange.sim.burning
 import com.rm.interchange.sim.keyLevel
 import com.rm.interchange.sim.keyPiece
@@ -129,17 +133,23 @@ internal fun DrawScope.drawMoving(world: World, view: View, sheets: Sheets, movi
             val portals = if (tube) Atlas.TUBE_PORTAL else if (guide) Atlas.GUIDE_PORTAL else Atlas.PORTAL
             for ((hx, hy, out) in listOf(Triple(s.x0, s.y0, edgeOf(-dx, -dy)), Triple(s.x1, s.y1, edgeOf(dx, dy)))) {
                 tileItem(items, view, hx, hy, s.height.toFloat(), DEPOT_DEPTH, portals[painter.viewEdge(out)])
+                if (s.road) {
+                    val floor = Atlas.ROAD_FLOOR[(if (surfaceOf(s.roadKind) >= Surface.PAVED) 4 else 0) + painter.viewEdge(out)]
+                    tileItem(items, view, hx, hy, s.height.toFloat(), ROAD_FLOOR_DEPTH, floor)
+                    roadMarks(items, view, painter, s, hx, hy, dx, dy, s.height, ROAD_FLOOR_DEPTH, mouth = out)
+                }
             }
             continue
         }
         // A head on flat ground is a ramp up a step to the deck, on an abutment of the bridge's kind.
         for ((hx, hy, inward) in listOf(Triple(s.x0, s.y0, edgeOf(dx, dy)), Triple(s.x1, s.y1, edgeOf(-dx, -dy)))) {
             if (world.rampEdge(hx, hy) < 0) continue
-            val ramp = if (tube) Atlas.TUBE_RAMP[painter.viewEdge(inward)]
+            val ramp = if (s.road) Atlas.ROAD_RAMP[roadway(s) * 4 + painter.viewEdge(inward)] else if (tube) Atlas.TUBE_RAMP[painter.viewEdge(inward)]
             else if (guide) Atlas.GUIDE_RAMP[painter.viewEdge(inward)] else Atlas.SPAN_RAMP[s.style * 4 + painter.viewEdge(inward)]
             tileItem(items, view, hx, hy, (s.height - 1).toFloat(), DECK_DEPTH, ramp)
+            if (s.road) roadMarks(items, view, painter, s, hx, hy, dx, dy, s.height - 1, DECK_DEPTH, inward)
         }
-        val along = if (painter.viewEdge(if (dx != 0) Track.XP else Track.YP) <= Track.XP) 0 else 1
+        val along = alongOf(painter, dx)
         val len = maxOf(kotlin.math.abs(s.x1 - s.x0), kotlin.math.abs(s.y1 - s.y0)) - 1
         val truss = s.style == Spans.TRUSS
         // Whether the bridge's start is on the -u or -v half of its tiles' drawings.
@@ -160,7 +170,7 @@ internal fun DrawScope.drawMoving(world: World, view: View, sheets: Sheets, movi
                 } else (if (z == ground) Atlas.SPAN_PIER_FOOT else Atlas.SPAN_PIER)[s.style * 2 + along]
                 tileItem(items, view, x, y, z.toFloat(), DECK_DEPTH - 0.01f, sprite)
             }
-            val sprite = if (tube) Atlas.TUBE_DECK[along] else if (guide) Atlas.GUIDE_DECK[along] else if (!truss) Atlas.SPAN_DECK[s.style * 2 + along] else {
+            val sprite = if (tube) Atlas.TUBE_DECK[along] else if (guide) Atlas.GUIDE_DECK[along] else if (!truss) (if (s.road) Atlas.ROAD_DECK[roadway(s) * 10 + along] else Atlas.SPAN_DECK[s.style * 2 + along]) else {
                 // Truss spans run between piers, with a plate girder from the end piers out to the abutments.
                 val kind = when {
                     !pier -> 0
@@ -169,9 +179,10 @@ internal fun DrawScope.drawMoving(world: World, view: View, sheets: Sheets, movi
                     k == len -> if (startLow) 3 else 2
                     else -> 1
                 }
-                Atlas.TRUSS_DECK[kind * 2 + along]
+                if (s.road) Atlas.ROAD_DECK[(roadway(s) * 5 + kind) * 2 + along] else Atlas.TRUSS_DECK[kind * 2 + along]
             }
             tileItem(items, view, x, y, s.height.toFloat(), DECK_DEPTH, sprite)
+            if (s.road) roadMarks(items, view, painter, s, x, y, dx, dy, s.height, DECK_DEPTH)
         }
     }
     spansDrawn = spansDrawing.also { spansDrawing = spansDrawn }
@@ -1186,6 +1197,36 @@ private fun onRamp(world: World, x: Float, y: Float): Boolean {
     return world.inside(tx, ty) && world.spanHeads.containsKey(world.index(tx, ty)) && world.rampEdge(tx, ty) >= 0
 }
 
+/** 0 for a span along view u, 1 along view v, from its step [dx] along world x. */
+private fun alongOf(painter: LandPainter, dx: Int) = if (painter.viewEdge(if (dx != 0) Track.XP else Track.YP) <= Track.XP) 0 else 1
+
+/** Which of [Atlas.ROAD_DECK]'s roadways road bridge [s] has. */
+private fun roadway(s: SpanView) = when (s.style) {
+    Spans.TRESTLE -> 0
+    Spans.TRUSS -> if (surfaceOf(s.roadKind) >= Surface.PAVED) 2 else 1
+    else -> 3
+}
+
+/**
+ * The tram rails and one-way arrow on tile ([x], [y]) of road span [s], which runs ([dx], [dy]): at height [h], just in
+ * front of the road drawn at [depth] and behind what drives on it. [inward] is the deck's edge on a ramp and [mouth] the edge a
+ * tunnel opens to at its head, else -1.
+ */
+private fun DrawScope.roadMarks(items: ArrayList<FloatArray>, view: View, painter: LandPainter, s: SpanView, x: Int, y: Int, dx: Int, dy: Int, h: Int, depth: Float, inward: Int = -1, mouth: Int = -1) {
+    if (s.roadKind and TRAM != 0) {
+        tileItem(items, view, x, y, h.toFloat(), depth + 0.01f, when {
+            mouth >= 0 -> Atlas.ROAD_FLOOR_RAILS[painter.viewEdge(mouth)]
+            inward >= 0 -> Atlas.ROAD_RAMP_RAILS[painter.viewEdge(inward)]
+            else -> Atlas.ROAD_RAILS[alongOf(painter, dx)]
+        })
+    }
+    val way = oneWayOf(s.roadKind)
+    if (way == 0) return
+    val exit = if (dx != 0) (if (way == 1) Track.XP else Track.XM) else (if (way == 1) Track.YP else Track.YM)
+    val lean = if (inward < 0) 0 else if (exit == inward) 1 else 2
+    tileItem(items, view, x, y, h.toFloat(), depth + 0.02f, Atlas.ROAD_ARROW[lean * 4 + painter.viewEdge(exit)])
+}
+
 /** The edge a step of ([dx], [dy]) goes out through. */
 private fun edgeOf(dx: Int, dy: Int) = when {
     dx > 0 -> Track.XP
@@ -1197,6 +1238,9 @@ private fun edgeOf(dx: Int, dy: Int) = when {
 /** How far in front of its tile's middle a bridge deck is drawn, and how much further cars on it. */
 private const val DECK_DEPTH = 0.45f
 private const val ON_DECK = 0.9f
+
+/** How far the road into a tunnel is drawn from its tile's middle: behind anything on it. */
+private const val ROAD_FLOOR_DEPTH = -0.95f
 
 /** How far in front of its tile's middle an engine house is drawn, in view depth: past anything on the tile, short of the tile in front. */
 private const val DEPOT_DEPTH = 0.95f

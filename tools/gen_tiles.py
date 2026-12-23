@@ -281,6 +281,25 @@ for t, kind in enumerate(TRUSS_KINDS[1:], 1):
 for st, style in enumerate(SPAN_STYLES):
     for e, edge in enumerate(EDGES):
         JOBS.append(("signals", ("span_ramp", st, e), lambda style=style, edge=edge: scenery(f"span_ramp_{style}_{edge}.png", base.cell), None))
+# Road bridges by roadway (spans.ROAD_LOOKS): their decks and ramps, level road into a tunnel mouth, and the tram rails and
+# one-way arrows laid over them.
+ROAD_LOOKS = [("trestle", "plank"), ("truss", "plank"), ("truss", "paved"), ("concrete", "paved")]
+for l, (style, look) in enumerate(ROAD_LOOKS):
+    for t, kind in enumerate(TRUSS_KINDS if style == "truss" else ["mid"]):
+        for a in (0, 1):
+            JOBS.append(("signals", ("road_deck", l, t, a), lambda style=style, look=look, kind=kind, a=a: scenery(f"span_road_{style}_{look}_{kind}_{a}.png", base.cell), None))
+    for e, edge in enumerate(EDGES):
+        JOBS.append(("signals", ("road_ramp", l, e), lambda style=style, look=look, edge=edge: scenery(f"span_road_ramp_{style}_{look}_{edge}.png", base.cell), None))
+for a in (0, 1):
+    JOBS.append(("signals", ("road_rails", a), lambda a=a: scenery(f"span_road_rails_{a}.png", base.cell), None))
+ROAD_ARROWS = ["flat", "up", "down"]
+for e, edge in enumerate(EDGES):
+    for l, look in enumerate(("gravel", "paved")):
+        JOBS.append(("signals", ("road_floor", l, e), lambda look=look, edge=edge: scenery(f"span_road_mouth_{look}_{edge}.png", base.cell), None))
+    JOBS.append(("signals", ("road_floor_rails", e), lambda edge=edge: scenery(f"span_road_mouth_rails_{edge}.png", base.cell), None))
+    JOBS.append(("signals", ("road_ramp_rails", e), lambda edge=edge: scenery(f"span_road_ramp_rails_{edge}.png", base.cell), None))
+    for r, name in enumerate(ROAD_ARROWS):
+        JOBS.append(("signals", ("road_arrow", r, e), lambda name=name, edge=edge: scenery(f"span_road_arrow_{name}_{edge}.png", base.cell), None))
 for e, edge in enumerate(EDGES):
     JOBS.append(("signals", ("portal", e), lambda edge=edge: scenery(f"span_portal_{edge}.png", base.cell), None))
 for a in (0, 1):
@@ -1061,6 +1080,19 @@ object Atlas {{
     /** A through truss tile at kind * 2 + along: 0 the middle of a span, 1 over a pier, 2 a pier with a girder out to the abutment on its
      * -u or -v half, 3 on its +u or +v half, 4 a one tile girder bridge. On the signals sheet. */
     val TRUSS_DECK = intArrayOf({", ".join(str(index[("span_deck", 1, a)] if t == 0 else index[("truss", t, a)]) for t in range(len(TRUSS_KINDS)) for a in (0, 1))})
+    /** A tile of road bridge at ((roadway * 5) + kind) * 2 + along, the roadway 0 planks on a trestle, 1 planks or 2 asphalt on a truss, 3 asphalt
+     * on concrete, and the kind as [TRUSS_DECK]'s, one look for all but a truss. On the signals sheet, as are the rest of the road ones. */
+    val ROAD_DECK = intArrayOf({", ".join(str(index[("road_deck", l, t if ROAD_LOOKS[l][0] == "truss" else 0, a)]) for l in range(len(ROAD_LOOKS)) for t in range(len(TRUSS_KINDS)) for a in (0, 1))})
+    /** A road bridge's head on flat ground, at roadway * 4 + the view edge the deck is at. */
+    val ROAD_RAMP = intArrayOf({", ".join(str(index[("road_ramp", l, e)]) for l in range(len(ROAD_LOOKS)) for e in range(4))})
+    /** Level road into a tunnel's mouth, gravel or dirt then paved, at look * 4 + the view edge the mouth opens to, and its tram rails by that edge. */
+    val ROAD_FLOOR = intArrayOf({", ".join(str(index[("road_floor", l, e)]) for l in (0, 1) for e in range(4))})
+    val ROAD_FLOOR_RAILS = intArrayOf({", ".join(str(index[("road_floor_rails", e)]) for e in range(4))})
+    /** Tram rails over a road deck along view u (0) or v (1), and over a ramp by the view edge the deck is at. */
+    val ROAD_RAILS = intArrayOf({", ".join(str(index[("road_rails", a)]) for a in (0, 1))})
+    val ROAD_RAMP_RAILS = intArrayOf({", ".join(str(index[("road_ramp_rails", e)]) for e in range(4))})
+    /** A one-way arrow over a road deck, at 0 on the level, 1 climbing a ramp or 2 coming down it, * 4 + the view edge it points to. */
+    val ROAD_ARROW = intArrayOf({", ".join(str(index[("road_arrow", r, e)]) for r in range(3) for e in range(4))})
     /** A snow shed over track at era * 2 + along view u (0) or v (1), its solid wall on the side away from the camera: timber, then
      * concrete from [SHED_CONCRETE_FROM]. On the signals sheet. */
     val SHED = intArrayOf({", ".join(str(index[("shed", e, a)]) for e in (0, 1) for a in (0, 1))})

@@ -22,7 +22,7 @@ bridge and a step of what holds it up, span_pier_top_... the top step with its c
 span_pier_taper_<level>_<a>.png and span_pier_foot_taper_<level>_<a>.png concrete steps level steps below the cap,
 span_truss_<kind>_<a>.png the other truss tiles (spans.TRUSS_KINDS); span_ramp_<style>_<edge>.png a head on flat ground
 climbing to the deck at that view edge; span_portal_<edge>.png
-a tunnel mouth; span_shed_<a>.png and span_shed_concrete_<a>.png snow sheds.
+a tunnel mouth; span_road_... the same with a road, by look, its tram rails and arrows; span_shed_<a>.png and span_shed_concrete_<a>.png snow sheds.
 
 Maples, birches and aspens come again for the seasons, as
 tree_<kind>_<look>_autumn.png and tree_<kind>_<look>_bare.png.
@@ -239,6 +239,22 @@ def main():
     for style in spans.STYLES:
         for edge in EDGES:
             shot(out, f"span_ramp_{style}_{edge}.png", lambda m, style=style, edge=edge: spans.ramp(m, style, edge), shadow=False)
+    # Road ones: decks and ramps, the level road into a tunnel mouth, and tram rails and one-way arrows over them.
+    for a in (0, 1):
+        for style, look in spans.ROAD_LOOKS:
+            for kind in spans.TRUSS_KINDS if style == "truss" else ["mid"]:
+                shot(out, f"span_road_{style}_{look}_{kind}_{a}.png", lambda m, style=style, look=look, kind=kind, a=a: spans.road_deck(m, style, a == 0, look, kind), shadow=False)
+        shot(out, f"span_road_rails_{a}.png", lambda m, a=a: spans.road_rails(m, a == 0), shadow=False)
+    for edge in EDGES:
+        for look in ("gravel", "paved"):
+            shot(out, f"span_road_mouth_{look}_{edge}.png", lambda m, look=look, edge=edge: spans.road_floor(m, edge, look), shadow=False)
+        shot(out, f"span_road_mouth_rails_{edge}.png", lambda m, edge=edge: spans.road_floor_rails(m, edge), shadow=False)
+        for style, look in spans.ROAD_LOOKS:
+            shot(out, f"span_road_ramp_{style}_{look}_{edge}.png", lambda m, style=style, look=look, edge=edge: spans.ramp(m, style, edge, look), shadow=False)
+        d = 1 if edge in ("XP", "YP") else -1
+        shot(out, f"span_road_ramp_rails_{edge}.png", lambda m, edge=edge, d=d: spans.road_rails(m, edge in ("XM", "XP"), d), shadow=False)
+        for r, name in ((0, "flat"), (1, "up"), (-1, "down")):
+            shot(out, f"span_road_arrow_{name}_{edge}.png", lambda m, edge=edge, r=r: spans.road_arrow(m, edge, r), shadow=False)
     for edge in EDGES:
         shot(out, f"span_portal_{edge}.png", lambda m, edge=edge: spans.portal(m, edge), shadow=False, rise=PORTAL_RISE)
     for a in (0, 1):

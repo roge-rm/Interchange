@@ -10,6 +10,10 @@ Through trusses run two tiles between piers on every other tile. Each tile is on
 middle of a span, "pier" two spans' sloped ends meeting over a pier, "start" and "end" a pier tile at the first
 or last tile of the bridge with a plate girder out to the abutment on its -y or +y half, and "girder" a one
 tile bridge, plate girders both halves.
+
+The road ones share the piers and the tunnel mouth. Their decks have a roadway with its top at z 0, where a road
+vehicle's wheels are: planks on a trestle, planks or asphalt on a truss, asphalt on concrete. Tram rails and one-way
+arrows are laid over as pieces of their own.
 """
 import math
 import random
@@ -136,8 +140,11 @@ def _trestle_deck(m, along_u):
         m.upright(0.0, 0.28, 0.2, 0.42, 0.028, 0.028, barrel)
 
 
-def _truss_floor(m, along_u, steel, tie):
+def _truss_floor(m, along_u, steel, tie, road=None):
     b = _boxer(m, along_u)
+    if road:
+        _road_truss_floor(m, along_u, steel, road)
+        return
     # Floor beams at each panel point, stringers under the rails, ties and rails on top.
     for k in range(5):
         y = -0.5 + k * PANEL
@@ -246,11 +253,11 @@ def _half_girder(m, along_u, s, steel):
         b(x - 0.04, x + 0.04, min(yb, s * 0.09), max(yb, s * 0.09), -0.36, -0.28, steel)
 
 
-def _truss_deck(m, along_u, kind):
+def _truss_deck(m, along_u, kind, road=None):
     tie = material("tie", "#4e3626", rough=0.9)
     steel = material("truss steel", "#3e4a52", metal=0.7, rough=0.5)
     light = material("truss steel light", "#4c5960", metal=0.7, rough=0.5)
-    _truss_floor(m, along_u, steel, tie)
+    _truss_floor(m, along_u, steel, tie, road)
     if kind == "mid":
         for s in (-1, 1):
             _half_mid(m, along_u, s, steel, light)
@@ -285,6 +292,178 @@ def deck(m, style, along_u, kind="mid"):
         for side in (-1, 1):
             b(side * 0.26 - 0.035, side * 0.26, -0.5, 0.5, 0.0, 0.45, concrete, 0.003)
         _rails(m, along_u, 0.0, tie)
+
+
+# ---- Road decks ------------------------------------------------------------------------------------------------
+# The roadway's half width, as on the ground (GroundShader.roadTexel), and the looks it comes in.
+ROAD_HALF = 0.2
+ROADWAYS = ["plank", "paved"]
+# Each style with the roadways it comes with.
+ROAD_LOOKS = [("trestle", "plank"), ("truss", "plank"), ("truss", "paved"), ("concrete", "paved")]
+
+
+def _laid(m, along_u, d=0, reach=(-0.5, 0.5)):
+    """A box maker over a level tile, or with [d] over a ramp's bed climbing that way; cut off past [reach] along the tile."""
+    def f(x0, x1, y0, y1, z0, z1, mat):
+        y0, y1 = max(y0, reach[0]), min(y1, reach[1])
+        if y0 >= y1:
+            return
+        if d:
+            _loft(m, along_u, d, x0, x1, y0, y1, z0, z1, mat)
+        else:
+            _boxer(m, along_u)(x0, x1, y0, y1, z0, z1, mat)
+    return f
+
+
+def _roadway(m, along_u, look, d=0, half=ROAD_HALF, deep=0.1, reach=(-0.5, 0.5), asphalt="#55565a"):
+    """The road itself, its top at 0 and [deep] thick: planks across with wheel treads along them, or asphalt with a dashed line."""
+    put = _laid(m, along_u, d, reach)
+    if look == "plank":
+        plank = [material("deck plank", "#8a6c4c", rough=0.95), material("deck plank dark", "#7a5e42", rough=0.95), material("deck plank grey", "#8c7a62", rough=0.95)]
+        gap = material("deck plank gap", "#3e2e20", rough=1.0)
+        tread = material("deck tread", "#9c8060", rough=0.9)
+        put(-half, half, -0.5, 0.5, -deep, -deep / 2, gap)
+        n = 14
+        for i in range(n):
+            y0 = -0.5 + i / n
+            put(-half, half, y0 + 0.004, y0 + 1 / n - 0.004, -deep / 2, -0.02 * deep / 0.1, plank[(i * 5 + i // 3) % 3])
+        for lane in (-0.11, 0.11):
+            for w in (-0.042, 0.042):
+                put(lane + w - 0.018, lane + w + 0.018, -0.5, 0.5, -0.02 * deep / 0.1, 0.0, tread)
+    elif look == "gravel":
+        put(-half, half, -0.5, 0.5, -deep, 0.0, material("deck gravel", "#8f8472", rough=1.0))
+        rut = material("deck gravel rut", "#7f7463", rough=1.0)
+        for lane in (-0.11, 0.11):
+            for w in (-0.042, 0.042):
+                put(lane + w - 0.02, lane + w + 0.02, -0.5, 0.5, 0.0, 0.003, rut)
+    else:
+        put(-half, half, -0.5, 0.5, -deep, 0.0, material(f"deck asphalt {asphalt}", asphalt, rough=0.95))
+        line = material("deck road line", "#d6c46a", rough=0.8)
+        for i in range(5):
+            y0 = -0.5 + i / 5
+            put(-0.009, 0.009, y0, y0 + 0.11, 0.0, 0.004, line)
+
+
+def _guard_rail(m, along_u, x, steel, light, d=0):
+    """A lattice railing along the roadway's edge at x, posts every eighth of a tile."""
+    put = _laid(m, along_u, d)
+    for z in (0.12, 0.42):
+        put(x - 0.007, x + 0.007, -0.5, 0.5, z, z + 0.045, steel)
+    for i in range(8):
+        y = -0.5 + (i + 0.5) / 8
+        put(x - 0.009, x + 0.009, y - 0.009, y + 0.009, -0.06, 0.47, light)
+
+
+def _timber_rail(m, along_u, side, timber, d=0):
+    """A trestle's rails: a wheel guard, posts outside the deck and two rails along them."""
+    put = _laid(m, along_u, d)
+    put(*sorted((side * 0.2, side * 0.225)), -0.5, 0.5, -0.02, 0.09, timber)
+    for i in range(4):
+        y = -0.5 + (i + 0.5) / 4
+        put(*sorted((side * 0.235, side * 0.262)), y - 0.014, y + 0.014, -0.16, 0.52, timber)
+    for z in (0.22, 0.44):
+        put(*sorted((side * 0.222, side * 0.237)), -0.5, 0.5, z, z + 0.09, timber)
+
+
+def _road_truss_floor(m, along_u, steel, road):
+    b = _boxer(m, along_u)
+    light = material("truss steel light", "#4c5960", metal=0.7, rough=0.5)
+    for k in range(5):
+        y = -0.5 + k * PANEL
+        b(-TRUSS_X - 0.02, TRUSS_X + 0.02, y - 0.016, y + 0.016, -0.34, -0.14, steel, 0.002)
+    for x in (-0.16, -0.08, 0.0, 0.08, 0.16):
+        b(x - 0.012, x + 0.012, -0.5, 0.5, -0.22, -0.1, steel)
+    _roadway(m, along_u, road)
+    for side in (-1, 1):
+        b(*sorted((side * 0.2, side * 0.216)), -0.5, 0.5, -0.1, 0.06, steel)
+        _guard_rail(m, along_u, side * 0.224, steel, light)
+
+
+def _road_trestle(m, along_u):
+    b = _boxer(m, along_u)
+    timber = material("trestle timber", "#7a5a3e", rough=0.9)
+    seam = material("trestle seam", "#4a3626", rough=1.0)
+    # Stringers across the bents' caps at -0.45, cross timbers sticking out past them, then the planks.
+    for x in (-0.18, -0.06, 0.06, 0.18):
+        b(x - 0.024, x + 0.024, -0.5, 0.5, -0.45, -0.18, timber, 0.003)
+        b(x - 0.0255, x + 0.0255, -0.5, 0.5, -0.33, -0.31, seam)
+    for i in range(8):
+        y = -0.5 + (i + 0.5) / 8
+        b(-0.26, 0.26, y - 0.016, y + 0.016, -0.18, -0.1, timber)
+    _roadway(m, along_u, "plank")
+    for side in (-1, 1):
+        _timber_rail(m, along_u, side, timber)
+
+
+def _road_concrete(m, along_u):
+    b = _boxer(m, along_u)
+    concrete = material("bridge concrete", "#a8a49c", rough=0.85)
+    drip = material("deck drip edge", "#8e8a82", rough=0.9)
+    steel = material("deck rail steel", "#8c9296", metal=0.6, rough=0.4)
+    # The rail bridge's box girder under a slab with a road on it, kerbs, a low parapet and a steel rail on top.
+    _prism(m, along_u, [(-0.12, -0.7), (0.12, -0.7), (0.17, -0.2), (0.27, -0.16), (0.27, -0.04), (-0.27, -0.04), (-0.27, -0.16), (-0.17, -0.2)],
+           -0.5, 0.5, concrete)
+    _roadway(m, along_u, "paved")
+    for side in (-1, 1):
+        b(*sorted((side * 0.268, side * 0.272)), -0.5, 0.5, -0.16, -0.12, drip)
+        b(*sorted((side * 0.2, side * 0.235)), -0.5, 0.5, -0.06, 0.05, concrete)
+        _prism(m, along_u, [(side * 0.27, -0.06), (side * 0.27, 0.27), (side * 0.247, 0.27), (side * 0.232, -0.06)][::side], -0.5, 0.5, concrete)
+        for i in range(4):
+            y = -0.5 + (i + 0.5) / 4
+            b(*sorted((side * 0.25, side * 0.266)), y - 0.012, y + 0.012, 0.27, 0.42, steel)
+        b(*sorted((side * 0.246, side * 0.27)), -0.5, 0.5, 0.42, 0.48, steel, 0.002)
+
+
+def road_deck(m, style, along_u, look, kind="mid"):
+    """A tile of road bridge; look a ROADWAYS one, for the truss only, and kind as for a rail one."""
+    if style == "trestle":
+        _road_trestle(m, along_u)
+    elif style == "truss":
+        _truss_deck(m, along_u, kind, road=look)
+    else:
+        _road_concrete(m, along_u)
+
+
+def _to_mouth(edge):
+    """How far along the tile the road into a tunnel goes, from view edge [edge] to the face of [portal]."""
+    return (-0.1, 0.5) if edge in ("XP", "YP") else (-0.5, 0.1)
+
+
+def road_floor(m, edge, look):
+    """Level road into a tunnel mouth opening towards view edge [edge], lying on the ground: gravel, or asphalt with gravel shoulders."""
+    along_u = edge in ("XM", "XP")
+    if look == "paved":
+        _laid(m, along_u, 0, _to_mouth(edge))(-0.22, 0.22, -0.5, 0.5, -0.015, -0.005, material("deck gravel", "#8f8472", rough=1.0))
+    _roadway(m, along_u, look, deep=0.01, reach=_to_mouth(edge), asphalt="#2e2e31")
+
+
+def road_floor_rails(m, edge):
+    """The tram rails over [road_floor]."""
+    road_rails(m, edge in ("XM", "XP"), reach=_to_mouth(edge))
+
+
+def road_rails(m, along_u, d=0, reach=(-0.5, 0.5)):
+    """Tram rails set in the roadway, level or with d climbing a ramp."""
+    put = _laid(m, along_u, d, reach)
+    slot = material("tram slot", "#3a3836", rough=0.8)
+    rail = material("tram rail", "#8a8682", metal=0.9, rough=0.35)
+    for side in (-1, 1):
+        put(side * 0.06 - 0.011, side * 0.06 + 0.011, -0.5, 0.5, 0.0, 0.006, slot)
+        put(side * 0.06 - 0.006, side * 0.06 + 0.006, -0.5, 0.5, 0.0, 0.012, rail)
+
+
+def road_arrow(m, edge, ramp=0):
+    """The one-way arrow painted on the roadway, pointing to view edge [edge]; ramp 1 or -1 on a ramp climbing or falling that way."""
+    along_u = edge in ("XM", "XP")
+    s = 1 if edge in ("XP", "YP") else -1
+    white = material("deck arrow", "#eaeae4", rough=0.8)
+    put = _laid(m, along_u, s * ramp)
+    put(-0.025, 0.025, *sorted((s * -0.18, s * 0.04)), 0.0, 0.008, white)
+    n = 7
+    for i in range(n):
+        y0, y1 = 0.04 + 0.14 * i / n, 0.04 + 0.14 * (i + 1) / n
+        half = (0.18 - y0) * 0.6
+        put(-half, half, *sorted((s * y0, s * y1)), 0.0, 0.008, white)
 
 
 # ---- Piers ---------------------------------------------------------------------------------------------------
@@ -475,24 +654,29 @@ def _crib_wall(m, along_u, d, side, timber, seam):
         k += 1
 
 
-def _trestle_ramp(m, along_u, d):
+def _trestle_ramp(m, along_u, d, road=None):
     b = _boxer(m, along_u)
     tie = material("tie", "#4e3626", rough=0.9)
     timber = material("trestle timber", "#7a5a3e", rough=0.9)
     seam = material("trestle brace", "#6c4e34", rough=0.9)
     fill = material("ramp fill", "#6a5a46", rough=1.0)
     # Earth fill between the cribs, topped with the track.
-    _loft(m, along_u, d, -0.24, 0.24, *sorted((d * -0.5, d * 0.44)), -0.02, 0.0, fill, lift_b=False)
+    _loft(m, along_u, d, -0.24, 0.24, *sorted((d * -0.5, d * 0.44)), -0.02, -0.06 if road else 0.0, fill, lift_b=False)
     for side in (-1, 1):
         _crib_wall(m, along_u, d, side, timber, seam)
-    _ramp_track(m, along_u, d, tie, tie_half=0.2)
+    if road:
+        _roadway(m, along_u, road, d, deep=0.05)
+        for side in (-1, 1):
+            _timber_rail(m, along_u, side, timber, d)
+    else:
+        _ramp_track(m, along_u, d, tie, tie_half=0.2)
     # Guard timbers along the tie ends, as on the deck.
-    for side in (-1, 1):
+    for side in () if road else (-1, 1):
         _loft(m, along_u, d, side * 0.2 - 0.02, side * 0.2 + 0.02, -0.5, 0.5, 0.12, 0.24, timber)
     # The bulkhead the stringers land on: planks across at the inner end and a sill timber on top.
     yi = d * 0.5
     # A plank backwall up to the track behind the bulkhead, holding the fill.
-    b(-0.31, 0.31, *sorted((yi - d * 0.04, yi - d * 0.09)), 0.0, 1.0, seam)
+    b(-0.31, 0.31, *sorted((yi - d * 0.04, yi - d * 0.09)), 0.0, 0.84 if road else 1.0, seam)
     y0, y1 = sorted((yi, yi - d * 0.05))
     for j in range(7):
         x = -0.3 + j * 0.1
@@ -524,7 +708,7 @@ def _stone_courses(m, along_u, d, x0, x1, top_off, stone, stone2, joint, course=
         k += 1
 
 
-def _stone_ramp(m, along_u, d):
+def _stone_ramp(m, along_u, d, road=None):
     b = _boxer(m, along_u)
     tie = material("tie", "#4e3626", rough=0.9)
     stone = material("pier stone", "#8a8478", rough=0.9)
@@ -533,14 +717,20 @@ def _stone_ramp(m, along_u, d):
     cap = material("pier coping", "#a29c90", rough=0.85)
     shoe = material("truss steel", "#3e4a52", metal=0.7, rough=0.5)
     fill = material("ramp fill", "#6a5a46", rough=1.0)
-    _loft(m, along_u, d, -0.25, 0.25, *sorted((d * -0.5, d * 0.44)), -0.02, 0.0, fill, lift_b=False)
+    _loft(m, along_u, d, -0.25, 0.25, *sorted((d * -0.5, d * 0.44)), -0.02, -0.06 if road else 0.0, fill, lift_b=False)
     # Wing walls each side, coursed, coped a little above the ballast.
     for side in (-1, 1):
         x0, x1 = sorted((side * 0.25, side * 0.33))
         _stone_courses(m, along_u, d, x0, x1, 0.06, stone, stone2, joint)
         x0, x1 = sorted((side * 0.24, side * 0.345))
         _loft(m, along_u, d, x0, x1, -0.5, 0.5, 0.06, 0.16, cap)
-    _ramp_track(m, along_u, d, tie)
+    if road:
+        _roadway(m, along_u, road, d, half=0.24, deep=0.05)
+        for side in (-1, 1):
+            _loft(m, along_u, d, *sorted((side * 0.25, side * 0.33)), *sorted((d * -0.3, d * 0.5)), 0.16, 0.34, stone)
+            _loft(m, along_u, d, *sorted((side * 0.24, side * 0.345)), *sorted((d * -0.32, d * 0.5)), 0.34, 0.42, cap)
+    else:
+        _ramp_track(m, along_u, d, tie)
     # The bridge seat: the abutment's face at the inner end, coursed, with a coping the girders' shoes stand on, and
     # the backwall rising behind them to the track.
     yi = d * 0.5
@@ -555,21 +745,21 @@ def _stone_ramp(m, along_u, d):
         b(x - 0.04, x + 0.04, *sorted((yi, yi - d * 0.06)), 0.66, 0.72, shoe)
         x = side * TRUSS_X
         b(x - 0.04, x + 0.04, *sorted((yi, yi - d * 0.06)), 0.66, 0.72, shoe)
-    b(-0.25, 0.25, *sorted((yi - d * 0.1, yi - d * 0.17)), 0.66, 1.1, stone2)
+    b(-0.25, 0.25, *sorted((yi - d * 0.1, yi - d * 0.17)), 0.66, 0.76 if road else 1.1, stone2)
     # Stepped pilasters at the face's corners.
     for side in (-1, 1):
         x0, x1 = sorted((side * 0.33, side * 0.37))
         b(x0, x1, *sorted((yi + d * 0.01, yi - d * 0.2)), 0.0, 0.62, stone, 0.003)
 
 
-def _concrete_ramp(m, along_u, d):
+def _concrete_ramp(m, along_u, d, road=None):
     b = _boxer(m, along_u)
     tie = material("tie", "#4e3626", rough=0.9)
     concrete = material("bridge concrete", "#a8a49c", rough=0.85)
     lift = material("pier lift line", "#8e8a82", rough=0.9)
     drip = material("deck drip edge", "#8e8a82", rough=0.9)
     fill = material("ramp fill", "#6a5a46", rough=1.0)
-    _loft(m, along_u, d, -0.22, 0.22, *sorted((d * -0.5, d * 0.38)), -0.02, 0.0, fill, lift_b=False)
+    _loft(m, along_u, d, -0.22, 0.22, *sorted((d * -0.5, d * 0.38)), -0.02, -0.06 if road else 0.0, fill, lift_b=False)
     # Wing walls up to the bed, the deck's parapet running down them to a low end short of the outer edge.
     for side in (-1, 1):
         _loft(m, along_u, d, *sorted((side * 0.22, side * 0.28)), -0.5, 0.5, -0.02, 0.0, concrete, lift_b=False)
@@ -580,27 +770,30 @@ def _concrete_ramp(m, along_u, d):
         _loft(m, along_u, d, *sorted((side * 0.28, side * 0.284)), *sorted((d * -0.18, d * 0.5)), -0.3, -0.27, lift)
         _loft(m, along_u, d, *sorted((side * 0.26, side * 0.268)), *sorted((d * -0.38, d * 0.5)), 0.0, 0.04, drip)
     # Ballast in the trough, then the track.
-    _loft(m, along_u, d, -0.21, 0.21, -0.5, 0.5, 0.0, 0.08, material("deck ballast", "#6e6a64", rough=1.0))
-    _ramp_track(m, along_u, d, tie, bed=False)
+    if road:
+        _roadway(m, along_u, road, d, half=0.225, deep=0.05)
+    else:
+        _loft(m, along_u, d, -0.21, 0.21, -0.5, 0.5, 0.0, 0.08, material("deck ballast", "#6e6a64", rough=1.0))
+        _ramp_track(m, along_u, d, tie, bed=False)
     # The seat at the inner end: a plain wall across with a ledge the box girder sits on, flared at its foot.
     yi = d * 0.5
     b(-0.3, 0.3, *sorted((yi, yi - d * 0.14)), 0.0, 0.3, concrete)
-    b(-0.27, 0.27, *sorted((yi - d * 0.03, yi - d * 0.11)), 0.3, 0.95, concrete)
+    b(-0.27, 0.27, *sorted((yi - d * 0.03, yi - d * 0.11)), 0.3, 0.8 if road else 0.95, concrete)
     b(-0.32, 0.32, *sorted((yi + d * 0.02, yi - d * 0.16)), 0.0, 0.08, concrete)
     b(-0.3, 0.3, *sorted((yi - d * 0.02, yi - d * 0.12)), 0.26, 0.3, lift)
-    b(-0.2, 0.2, *sorted((yi - d * 0.08, yi - d * 0.14)), 0.3, 0.95, concrete)
+    b(-0.2, 0.2, *sorted((yi - d * 0.08, yi - d * 0.14)), 0.3, 0.8 if road else 0.95, concrete)
 
 
-def ramp(m, style, edge):
-    """A bridge's ramp head on flat ground, its inner end towards view edge [edge]."""
+def ramp(m, style, edge, road=None):
+    """A bridge's ramp head on flat ground, its inner end towards view edge [edge]; with a road, road is its look."""
     along_u = edge in ("XM", "XP")
     d = 1 if edge in ("XP", "YP") else -1
     if style == "trestle":
-        _trestle_ramp(m, along_u, d)
+        _trestle_ramp(m, along_u, d, road)
     elif style == "truss":
-        _stone_ramp(m, along_u, d)
+        _stone_ramp(m, along_u, d, road)
     else:
-        _concrete_ramp(m, along_u, d)
+        _concrete_ramp(m, along_u, d, road)
 
 
 # ---- Portal --------------------------------------------------------------------------------------------------

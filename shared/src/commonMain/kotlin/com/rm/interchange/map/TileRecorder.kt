@@ -26,6 +26,7 @@ import com.rm.interchange.sim.stationAt
 import com.rm.interchange.sim.stationEra
 import com.rm.interchange.sim.hasFoundation
 import com.rm.interchange.sim.rampEdge
+import com.rm.interchange.sim.roadSpanAt
 import com.rm.interchange.sim.surfaceHeight
 import com.rm.interchange.sim.Climate
 import com.rm.interchange.sim.isPlatform
@@ -222,6 +223,9 @@ internal class TileRecorder(
         var road = worldRoad and PAVED
         // An ice road shows only while the ice will carry it.
         if (worldRoad != 0 && world.isWater(wx, wy) && (shown.ice[here].toInt() and 255) < ICE_ROAD_CM) road = -1
+        // A ramp up to a road bridge and the road into a tunnel are drawn with the span.
+        val spanRoad = worldRoad != 0 && world.roadSpanAt(here)?.let { it.tunnel || world.rampEdge(wx, wy) >= 0 } == true
+        if (spanRoad) road = -1
         if (road < 0) road = 0 else if (worldRoad != 0) {
             if (downtown(here)) road = road or DOWNTOWN
             if (world.townOf[here].toInt() >= 0) road = road or TOWN_ROAD
@@ -238,7 +242,7 @@ internal class TileRecorder(
                 road = road or ONE_WAY or (viewEdge(exit) shl 10)
             }
         }
-        if (road != 0 || (worldRoad != 0 && !world.isWater(wx, wy))) for (e in 0 until 4) if (worldRoad and (1 shl e) != 0) road = road or (1 shl viewEdge(e))
+        if (!spanRoad && (road != 0 || (worldRoad != 0 && !world.isWater(wx, wy)))) for (e in 0 until 4) if (worldRoad and (1 shl e) != 0) road = road or (1 shl viewEdge(e))
         // A canal is water at its own height, with stone banks wherever it doesn't go on.
         if (world.canals.contains(here)) {
             var banks = 0
