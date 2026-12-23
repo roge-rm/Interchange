@@ -366,11 +366,10 @@ internal fun World.bigFireOrFlood(was: ByteArray, washouts: Int, firstWashout: I
         if (u(fire[i]) in 1..FIRE_DAYS) { now++; sx += i % width; sy += i / width }
     }
     if (before >= BIG_FIRE || now < BIG_FIRE) return
-    // Not again while a big fire story is in the news or this month's Chronicle (the count can hover round the line).
-    val month = Calendar.month(startYear, day)
-    val year = Calendar.year(startYear, day)
-    if (news.any { it.kind == News.BIG_FIRE && tick - it.tick <= BIG_FIRE_QUIET_DAYS * Calendar.TICKS_PER_DAY }) return
-    if (chronicle.any { it.kind == News.BIG_FIRE && it.year == year && it.month == month }) return
+    // Not again in the month of a big fire story or the one after (the count can hover round the line). Goes by the
+    // Chronicle, as the news isn't saved and a player joining hasn't it.
+    val month = Calendar.year(startYear, day) * 12 + Calendar.month(startYear, day)
+    if (chronicle.any { it.kind == News.BIG_FIRE && month - (it.year * 12 + it.month) <= 1 }) return
     val mx = (sx / now).toInt()
     val my = (sy / now).toInt()
     var best = -1
@@ -381,8 +380,6 @@ internal fun World.bigFireOrFlood(was: ByteArray, washouts: Int, firstWashout: I
     }
     tell(News.BIG_FIRE, best)
 }
-/** Days a big fire story holds off another. */
-private const val BIG_FIRE_QUIET_DAYS = 30
 /** A day's mean heat in tenths of a degree that kinks worn rail, and that dries the forest for fire; rain in hundredths of a mm a day that washes track out. */
 const val KINK_HEAT = 230
 const val FIRE_HEAT = 200

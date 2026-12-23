@@ -152,11 +152,18 @@ class ClimateTest {
         w.news.clear()
         w.bigFireOrFlood(none, 0, -1)
         assertEquals(1, w.chronicle.count { it.kind == News.BIG_FIRE })
-        // Chronicle emptied, news still holds it back.
-        w.chronicle = emptyList()
-        w.news += News(News.BIG_FIRE, 0, w.tick)
-        w.bigFireOrFlood(none, 0, -1)
-        assertEquals(0, w.chronicle.count { it.kind == News.BIG_FIRE })
+        // It holds through the month after, news or not, and no longer.
+        fun after(months: Int): Int {
+            val told = w.chronicle.single { it.kind == News.BIG_FIRE }
+            val at = told.year * 12 + told.month - months
+            val v = flat(2050, true, size = 32)
+            repeat(BIG_FIRE + 5) { v.fire[it] = 3 }
+            v.chronicle = listOf(Story(at / 12, at % 12, News.BIG_FIRE, 0))
+            v.bigFireOrFlood(none, 0, -1)
+            return v.chronicle.size
+        }
+        assertEquals(1, after(1))
+        assertEquals(2, after(2))
     }
 
     @Test
