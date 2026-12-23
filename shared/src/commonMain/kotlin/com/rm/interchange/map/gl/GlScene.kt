@@ -17,6 +17,7 @@ import com.rm.interchange.map.View
 import com.rm.interchange.map.ViewAt
 import com.rm.interchange.map.TileRecorder
 import com.rm.interchange.map.WeatherCopy
+import com.rm.interchange.map.LightSheet
 import com.rm.interchange.map.heapBytes
 import com.rm.interchange.map.zoomAt
 import com.rm.interchange.sim.Calendar
@@ -62,6 +63,8 @@ internal class GlShown(
     val labels: LabelBatch? = null,
     val overlay: OverlayShot? = null,
     val sky: ShadeBatch? = null,
+    /** How dark it is, 0 by day up to 1. */
+    val night: Float = 0f,
 )
 
 /**
@@ -142,6 +145,39 @@ internal class GlScene(private val world: World, parent: CoroutineScope) {
             if (value and MapOverlays.CONDITION == 0) wear = null
             requestRender()
         }
+
+    /** Whether the Night setting is on. The GPU lets go of all it holds for the night once it isn't. */
+    @Volatile
+    var nights = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) {
+                lights = null
+                lightsAsked = false
+            }
+            requestRender()
+        }
+
+    /** How dark it is for the frame, 0 by day up to 1, set before [finish]. */
+    var night = 0f
+
+    /** What shines on the buildings, asked for the first time it's dark. */
+    @Volatile
+    var lights: LightSheet? = null
+        private set
+    private var lightsAsked = false
+
+    private fun askLights() {
+        if (lightsAsked || !nights || night <= 0f) return
+        val sheets = sheetsSeen ?: return
+        lightsAsked = true
+        scope.launch {
+            val got = sheets.lights()
+            if (nights) lights = got
+            requestRender()
+        }
+    }
 
     /** How worn each track tile is, for the condition overlay, while it's on. */
     @Volatile
@@ -367,6 +403,7 @@ internal class GlScene(private val world: World, parent: CoroutineScope) {
         val frame = nextFrame ?: return false
         val regions = nextRegions ?: return false
         val at = nextAt ?: return false
+        askLights()
         val last = shown
         // A frame that skipped the moving drawing keeps the last batch, so it doesn't flip to none and back.
         val batch = if (movingWanted) live.batch(last?.live, liveTaken) else last?.live
@@ -374,9 +411,9 @@ internal class GlScene(private val world: World, parent: CoroutineScope) {
         val tool = overlayShot
         val sky = shades.batch(last?.sky)
         if (last == null || last.frame != frame || !last.regions.contentEquals(regions) || last.live !== batch || last.look != nextLook ||
-            last.labels !== marks || last.overlay !== tool || last.sky !== sky
+            last.labels !== marks || last.overlay !== tool || last.sky !== sky || last.night != night
         ) {
-            shown = GlShown(frame, regions.copyOf(), batch, nextLook, ++seq, at, marks, tool, sky)
+            shown = GlShown(frame, regions.copyOf(), batch, nextLook, ++seq, at, marks, tool, sky, night)
             requestRender()
         }
         if (edit.holding) {

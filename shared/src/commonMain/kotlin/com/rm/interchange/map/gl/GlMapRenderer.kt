@@ -5,6 +5,10 @@ import com.rm.interchange.map.MapOverlays
 import com.rm.interchange.map.Atlas
 import com.rm.interchange.map.TileRecorder
 import com.rm.interchange.map.LevelSheets
+import com.rm.interchange.map.LightSheet
+import com.rm.interchange.map.StaticCells
+import com.rm.interchange.map.lampLevel
+import com.rm.interchange.map.nightTint
 import com.rm.interchange.map.Zoom
 import com.rm.interchange.map.readMapPixels
 import com.rm.interchange.platform.logLine
@@ -40,6 +44,17 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
     private var groundProgram = 0
     /** The ground program with the overlays' code, made the first time an overlay's on. */
     private var overlayProgram = 0
+    /** How dark it is this frame, the shown frame's; at 0 everything is drawn as if there were no night. */
+    private var night = 0f
+    /** The night programs, made the first time it gets dark: ground, ground with overlays, sprites, shadows, what moves, squares. */
+    private val nightPrograms = IntArray(6)
+    /** What shines on the static sprites, its cells' places, and a black texel for squares without any. */
+    private var lightsTex = 0
+    private var lightCells = 0
+    private var blackTex = 0
+    private var lightsUp: LightSheet? = null
+    /** What squares drawn now hold of the glow: 0 by day, 1 with the street lamps, 2 with the windows as well. */
+    private val glowNow get() = if (night <= 0f) 0 else if (lightsUp == null) 1 else 2
     private var vao = 0
     private var groundVao = 0
     private var weatherTex = 0
@@ -143,6 +158,12 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
         shadowProgram = program(SPRITE_VS, SHADOW_FS)
         groundProgram = program(GROUND_VS, GROUND_FS)
         overlayProgram = 0
+        nightPrograms.fill(0)
+        lightsTex = 0
+        lightCells = 0
+        blackTex = 0
+        lightsUp = null
+        squareGlowOn = false
         liveProgram = program(LIVE_VS, LIVE_FS)
         labelProgram = program(LABEL_VS, LABEL_FS)
         labelTex = 0
@@ -237,6 +258,8 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
         takeTool()
         val f = shown.frame
         look = shown.look
+        night = shown.night
+        takeLights()
         // The screen's level is uploaded before the cover lifts and the zoom's held to levels that are in, so there's
         // never another level to stand in.
         val lv = Zoom.levelFor(f.scale * SOURCE_HALF_WIDTH)
@@ -300,10 +323,10 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
     }
 
     /** Draws pass [pass] of [runs] with clip transform [xf] (scale x, y, then offset x, y from source level pixels) for frame [f] at level [lv]. */
-    private fun drawPass(pass: Int, runs: DrawRuns, xf: FloatArray, f: GlFrame, lv: Int, tex: LevelTextures) {
+    private fun drawPass(pass: Int, runs: DrawRuns, xf: FloatArray, f: GlFrame, lv: Int, tex: LevelTextures, inSquare: Boolean = false) {
         val shadow = pass == 1
         val ground = pass == 0
-        val prog = if (ground) groundFor() else if (shadow) shadowProgram else spriteProgram
+        val prog = if (ground) groundFor() else if (night > 0f) nightProgram(if (shadow) NIGHT_SHADOW else NIGHT_SPRITE) else if (shadow) shadowProgram else spriteProgram
         val sheet = if (shadow) tex.shadows else tex.static
         glUseProgram(prog)
         glBindVertexArray(if (ground) groundVao else vao)
@@ -329,6 +352,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
         glUniform1i(glGetUniformLocation(prog, "uLevel"), lv)
         glUniform1f(glGetUniformLocation(prog, "uToSource"), toSource(lv))
         if (ground) groundUniforms(f, tex.ground)
+        if (night > 0f && !shadow) lightUniforms(prog, inSquare)
         for (k in runs.passStart[pass] until runs.passStart[pass + 1]) {
             val b = buffers[runs.region(k)] ?: continue
             glBindBuffer(GL_ARRAY_BUFFER, b.id)
@@ -366,7 +390,12 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
         var contents = arrayOfNulls<Any>(0)
         var looks = IntArray(0)
         var used = 0L
+        /** How much shines at each pixel, for the night, 0 till it's first drawn in the dark; and the [glowNow] it was drawn with. */
+        var glow = 0
+        var glowOf = 0
     }
+    /** Whether [squareFbo] draws the glow too. */
+    private var squareGlowOn = false
     private val squares = HashMap<Long, Square>()
     private var squareFbo = 0
     /** Nearest sampling of the ground sheet for its noise, on unit 8. */
@@ -413,7 +442,10 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
      * Whether square [s] was drawn from what's showing now, its regions still holding its tiles; a new weather with
      * no change in its rows is taken as its own.
      */
-    private fun fresh(s: Square, tex: LevelTextures): Boolean {
+    private fun fresh(s: Square, tex: LevelTextures) = s.glowOf >= glowNow && current(s, tex)
+
+    /** As [fresh], whatever it holds of the glow. */
+    private fun current(s: Square, tex: LevelTextures): Boolean {
         if (s.from !== tex || s.look != look || s.overlays != overlays) return false
         if (overlays and MapOverlays.CONDITION != 0 && s.wear !== wearUp) return false
         if (!squareRegionsSame(s.contents, s.first, drawable, tilesOf(s))) {
@@ -431,10 +463,11 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
     /**
      * Whether square [s], drawn for another look of the year, stays on screen till it's drawn again: drawn from what's
      * there now but for regions recorded again with the new look, so a change of season never leaves it to the
-     * direct passes all at once.
+     * direct passes all at once. One drawn before dark or before the windows were in stays the same way.
      */
     private fun stands(s: Square, tex: LevelTextures): Boolean {
-        if (s.from !== tex || s.look == look || s.overlays != overlays) return false
+        if (s.look == look) return s.glowOf < glowNow && current(s, tex)
+        if (s.from !== tex || s.overlays != overlays) return false
         if (overlays and MapOverlays.CONDITION != 0 && s.wear !== wearUp) return false
         return squareRegionsStand(s.look, s.contents, s.looks, s.first, drawable, tilesOf(s))
     }
@@ -512,6 +545,17 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
         if (squareFbo == 0) squareFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
         glBindFramebuffer(GL_FRAMEBUFFER, squareFbo)
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s.tex, 0)
+        if (night > 0f) {
+            if (s.glow == 0) s.glow = squareTexture(GL_R8)
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, s.glow, 0)
+            if (!squareGlowOn) glDrawBuffers(2, intArrayOf(GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1), 0)
+            squareGlowOn = true
+        } else if (squareGlowOn) {
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0)
+            glDrawBuffers(1, intArrayOf(GL_COLOR_ATTACHMENT0), 0)
+            squareGlowOn = false
+        }
+        s.glowOf = glowNow
         if (GL_CHECKS && glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) holes.incomplete++
         glViewport(0, 0, SQUARE_SIDE, SQUARE_SIDE)
         glClearColor(0f, 0f, 0f, 0f)
@@ -519,7 +563,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
         glEnable(GL_BLEND)
         squareRuns.build(drawable, cols)
         val xf = floatArrayOf(2f * sf.scale / SQUARE_SIDE, -2f * sf.scale / SQUARE_SIDE, 2f * sf.originX / SQUARE_SIDE - 1f, 1f - 2f * sf.originY / SQUARE_SIDE)
-        for (pass in 0 until PASSES) drawPass(pass, squareRuns, xf, f, lv, tex)
+        for (pass in 0 until PASSES) drawPass(pass, squareRuns, xf, f, lv, tex, inSquare = true)
         glDisable(GL_BLEND)
         s.from = tex
         s.weatherWidth = weatherUp!!.width
@@ -535,11 +579,11 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
         return true
     }
 
-    private fun squareTexture(): Int {
+    private fun squareTexture(format: Int = GL_RGBA8): Int {
         val ids = IntArray(1)
         glGenTextures(1, ids, 0)
         glBindTexture(GL_TEXTURE_2D, ids[0])
-        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, SQUARE_SIDE, SQUARE_SIDE)
+        glTexStorage2D(GL_TEXTURE_2D, 1, format, SQUARE_SIDE, SQUARE_SIDE)
         if (GL_CHECKS) glGetError().let { if (it != GL_NO_ERROR) holes.failed(it) }
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
@@ -555,6 +599,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
         val old = squares.entries.filter { it.value.used < frameNo }.sortedBy { it.value.used }
         for (e in old.take(squares.size - maxSquares + 1)) {
             glDeleteTextures(1, intArrayOf(e.value.tex), 0)
+            if (e.value.glow != 0) glDeleteTextures(1, intArrayOf(e.value.glow), 0)
             squares.remove(e.key)
         }
     }
@@ -638,17 +683,116 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
 
     private fun freeSquares() {
         for (s in squares.values) glDeleteTextures(1, intArrayOf(s.tex), 0)
+        freeGlow()
         squares.clear()
+    }
+
+    private fun freeGlow() {
+        for (s in squares.values) {
+            if (s.glow != 0) glDeleteTextures(1, intArrayOf(s.glow), 0)
+            s.glow = 0
+            s.glowOf = 0
+        }
+    }
+
+    /** Takes the windows' sheet once it's dark, or lets everything of the night's go once the scene has no use for it. */
+    private fun takeLights() {
+        if (!scene.nights) {
+            if (lightCells != 0) {
+                glDeleteTextures(3, intArrayOf(lightsTex, lightCells, blackTex), 0)
+                lightsTex = 0
+                lightCells = 0
+                blackTex = 0
+                lightsUp = null
+                freeGlow()
+            }
+            return
+        }
+        if (night <= 0f) return
+        if (lightCells == 0) {
+            lightCells = cellTexture(StaticCells.LIMIT / CELLS_ACROSS)
+            blackTex = byteTexture(1, 1, ByteArray(1), 1)
+        }
+        val want = scene.lights
+        if (want == null || want === lightsUp) return
+        if (lightsTex != 0) glDeleteTextures(1, intArrayOf(lightsTex), 0)
+        lightsTex = 0
+        lightsUp = want
+        if (want.width > maxTexture || want.height > maxTexture) return
+        val rows = StaticCells.LIMIT / CELLS_ACROSS
+        val buf = GlBytes(rows * CELLS_ACROSS * CELL_INTS * 4)
+        buf.putInts(want.cells.copyOf(rows * CELLS_ACROSS * CELL_INTS))
+        glBindTexture(GL_TEXTURE_2D, lightCells)
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, CELLS_ACROSS * CELL_INTS / 4, rows, GL_RGBA_INTEGER, GL_INT, buf)
+        lightsTex = byteTexture(want.width, want.height, want.pixels, LightSheet.LEVELS)
+        logLine("gl lights ${want.width}x${want.height}")
+    }
+
+    /** [pixels] as an R8 texture with [levels] mipmap levels. */
+    private fun byteTexture(w: Int, h: Int, pixels: ByteArray, levels: Int): Int {
+        val ids = IntArray(1)
+        glGenTextures(1, ids, 0)
+        glBindTexture(GL_TEXTURE_2D, ids[0])
+        glTexStorage2D(GL_TEXTURE_2D, levels, GL_R8, w, h)
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
+        val buf = GlBytes(w * h)
+        buf.put(pixels, 0, w * h).flip()
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RED, GL_UNSIGNED_BYTE, buf)
+        linear(GL_TEXTURE_2D)
+        if (levels > 1) {
+            glGenerateMipmap(GL_TEXTURE_2D)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
+        }
+        glBindTexture(GL_TEXTURE_2D, 0)
+        return ids[0]
+    }
+
+    /** Night program [which], made the first time. */
+    private fun nightProgram(which: Int): Int {
+        if (nightPrograms[which] == 0) nightPrograms[which] = when (which) {
+            NIGHT_GROUND -> program(withNight(GROUND_VS), withNight(GROUND_FS))
+            NIGHT_OVERLAYS -> program(withNight(withOverlays(GROUND_VS)), withNight(withOverlays(GROUND_FS)))
+            NIGHT_SPRITE -> program(withNight(SPRITE_VS), withNight(SPRITE_FS))
+            NIGHT_SHADOW -> program(SPRITE_VS, withNight(SHADOW_FS))
+            NIGHT_LIVE -> program(withNight(LIVE_VS), withNight(LIVE_FS))
+            else -> program(SQUARE_VS, withNight(SQUARE_FS))
+        }
+        return nightPrograms[which]
+    }
+
+    /** The night's colours for program [p]: as by day in a square, which is darkened as it's put on the screen. */
+    private fun nightUniform(p: Int, inSquare: Boolean = false) {
+        val t = nightTint(if (inSquare) 0f else night)
+        glUniform4f(glGetUniformLocation(p, "uNight"), t[0], t[1], t[2], if (inSquare) 0f else lampLevel(night))
+    }
+
+    /** What shines on the sprites and ground drawn with [p]. */
+    private fun lightUniforms(p: Int, inSquare: Boolean) {
+        nightUniform(p, inSquare)
+        glActiveTexture(GL_TEXTURE0 + LIGHTS_UNIT)
+        glBindTexture(GL_TEXTURE_2D, if (lightsTex != 0) lightsTex else blackTex)
+        glUniform1i(glGetUniformLocation(p, "uLights"), LIGHTS_UNIT)
+        glUniform2f(glGetUniformLocation(p, "uLightsSize"), (lightsUp?.width ?: 1).toFloat(), (lightsUp?.height ?: 1).toFloat())
+        glActiveTexture(GL_TEXTURE0 + LIGHTS_UNIT + 1)
+        glBindTexture(GL_TEXTURE_2D, lightCells)
+        glUniform1i(glGetUniformLocation(p, "uLightCells"), LIGHTS_UNIT + 1)
+        glActiveTexture(GL_TEXTURE0)
     }
 
     /** Draws the squares [on] that are drawn ahead and fresh or standing onto the screen; the direct passes draw the rest. */
     private fun drawSquares(f: GlFrame, lv: Int, tex: LevelTextures, on: IntArray) {
-        glUseProgram(squareProgram)
+        val p = if (night > 0f) nightProgram(NIGHT_SQUARE) else squareProgram
+        glUseProgram(p)
         glBindVertexArray(squareVao)
+        if (night > 0f) {
+            nightUniform(p)
+            glUniform1i(glGetUniformLocation(p, "uGlow"), LIGHTS_UNIT)
+        }
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
         glActiveTexture(GL_TEXTURE0)
-        glUniform1i(glGetUniformLocation(squareProgram, "uTex"), 0)
-        val rect = glGetUniformLocation(squareProgram, "uRect")
+        glUniform1i(glGetUniformLocation(p, "uTex"), 0)
+        val rect = glGetUniformLocation(p, "uRect")
         for (cy in on[2]..on[3]) for (cx in on[0]..on[1]) {
             val s = squares[squareKey(f.turn, lv, cx, cy)] ?: continue
             if (!fresh(s, tex) && !stands(s, tex)) continue
@@ -656,6 +800,11 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
             val x1 = squareEdge(f, lv, cx + 1, false)
             val y0 = squareEdge(f, lv, cy, true)
             val y1 = squareEdge(f, lv, cy + 1, true)
+            if (night > 0f) {
+                glActiveTexture(GL_TEXTURE0 + LIGHTS_UNIT)
+                glBindTexture(GL_TEXTURE_2D, if (s.glowOf > 0) s.glow else blackTex)
+                glActiveTexture(GL_TEXTURE0)
+            }
             glBindTexture(GL_TEXTURE_2D, s.tex)
             glUniform4f(rect, 2f * x0 / width - 1f, 1f - 2f * y0 / height, 2f * x1 / width - 1f, 1f - 2f * y1 / height)
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
@@ -674,8 +823,9 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
             scene.liveTaken = b.seq
         }
         if (b.covers + b.count == 0) return
-        val p = liveProgram
+        val p = if (night > 0f) nightProgram(NIGHT_LIVE) else liveProgram
         glUseProgram(p)
+        if (night > 0f) nightUniform(p)
         glBindVertexArray(liveVao)
         glUniform2f(glGetUniformLocation(p, "uScreen"), width.toFloat(), height.toFloat())
         glUniform1f(glGetUniformLocation(p, "uSide"), livePageSide(b.level).toFloat())
@@ -749,10 +899,12 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
         val shape = glGetUniformLocation(p, "uShape")
         val colour = glGetUniformLocation(p, "uColour")
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+        // Fog and cloud darken as the map does.
+        val t = nightTint(night)
         for (i in 0 until n) {
             val q = i * ShadeBatch.PLACED
             glUniform4f(shape, shadePlaced[q], shadePlaced[q + 1], shadePlaced[q + 2], shadePlaced[q + 3])
-            glUniform4f(colour, shadePlaced[q + 4], shadePlaced[q + 5], shadePlaced[q + 6], shadePlaced[q + 7])
+            glUniform4f(colour, shadePlaced[q + 4] * t[0], shadePlaced[q + 5] * t[1], shadePlaced[q + 6] * t[2], shadePlaced[q + 7])
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
         }
     }
@@ -1321,11 +1473,14 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
     }
 
     /** An empty cell table for [sheet], [CELL_INTS] / 4 texels a cell, [CELLS_ACROSS] cells a row and [cellRows] rows a level. */
-    private fun cellTable(sheet: Int): Int {
+    private fun cellTable(sheet: Int) = cellTexture(cellRows(sheet) * Atlas.LEVELS)
+
+    /** [rows] rows of cells as a texture, clear. */
+    private fun cellTexture(rows: Int): Int {
         val ids = IntArray(1)
         glGenTextures(1, ids, 0)
         glBindTexture(GL_TEXTURE_2D, ids[0])
-        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA32I, CELLS_ACROSS * CELL_INTS / 4, cellRows(sheet) * Atlas.LEVELS)
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA32I, CELLS_ACROSS * CELL_INTS / 4, rows)
         nearest(GL_TEXTURE_2D)
         glBindTexture(GL_TEXTURE_2D, 0)
         return ids[0]
@@ -1520,6 +1675,13 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
         toolUp = null
         for (l in levels) if (l != null) glDeleteTextures(4, l.textures, 0)
         levels.fill(null)
+        lightsUp = null
+        for (t in intArrayOf(lightsTex, lightCells, blackTex)) if (t != 0) glDeleteTextures(1, intArrayOf(t), 0)
+        lightsTex = 0
+        lightCells = 0
+        blackTex = 0
+        for (p in nightPrograms) if (p != 0) glDeleteProgram(p)
+        nightPrograms.fill(0)
         for (t in intArrayOf(weatherTex, legsTex, staticCells, shadowCells, wearTex)) if (t != 0) glDeleteTextures(1, intArrayOf(t), 0)
         wearTex = 0
         wearUp = null
@@ -1549,6 +1711,7 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
 
     /** The ground program for this frame's [overlays]. */
     private fun groundFor(): Int {
+        if (night > 0f) return nightProgram(if (overlays == 0) NIGHT_GROUND else NIGHT_OVERLAYS)
         if (overlays == 0) return groundProgram
         if (overlayProgram == 0) overlayProgram = program(withOverlays(GROUND_VS), withOverlays(GROUND_FS))
         return overlayProgram
@@ -1585,6 +1748,15 @@ internal class GlMapRenderer(private val scene: GlScene, private val page: Int, 
         const val GRADE_KINDS = 8
         /** Live pages bound at once, each to its own texture unit. */
         const val LIVE_UNITS = 8
+        /** The texture unit of what shines, past those the passes keep bound; the next has its cells. */
+        const val LIGHTS_UNIT = 9
+        /** Places in [nightPrograms]. */
+        const val NIGHT_GROUND = 0
+        const val NIGHT_OVERLAYS = 1
+        const val NIGHT_SPRITE = 2
+        const val NIGHT_SHADOW = 3
+        const val NIGHT_LIVE = 4
+        const val NIGHT_SQUARE = 5
         /** Squares drawn ahead a frame while some on screen are missing, each a quarter of a screen's pixels at its level. */
         const val SQUARES_A_FRAME = 2
 
@@ -1693,13 +1865,20 @@ void main() {
 }
 """
 
-private const val SQUARE_FS = """#version 300 es
+private val SQUARE_FS = """#version 300 es
 precision mediump float;
 uniform sampler2D uTex;
 in highp vec2 vUv;
 out vec4 frag;
+#ifdef NIGHT
+uniform sampler2D uGlow;
+$NIGHT_MIX
+#endif
 void main() {
     frag = texture(uTex, vUv);
+#ifdef NIGHT
+    frag = nightMix(frag, texture(uGlow, vUv).r);
+#endif
 }
 """
 
@@ -1734,10 +1913,19 @@ $SPRITE_PLACE
 out vec3 vUv;
 flat out vec4 vEdge;
 flat out float vSnow;
+#ifdef NIGHT
+out vec2 vGlowAt;
+flat out vec4 vGlowBox;
+flat out vec2 vLit;
+$LIGHT_PLACE
+#endif
 void main() {
     vec2 o = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
     vec2 p = spriteAt(aI.z, aI.xy, o, vUv, vEdge);
     vSnow = snowCover(aI.w);
+#ifdef NIGHT
+    vGlowAt = lightAt(aI.z, o, aI.w, vGlowBox, vLit);
+#endif
     gl_Position = vec4(p * uXf.xy + uXf.zw, 0.0, 1.0);
 }
 """
@@ -1748,10 +1936,16 @@ uniform mediump sampler2DArray uSheet;
 in highp vec3 vUv;
 flat in highp vec4 vEdge;
 flat in float vSnow;
-out vec4 frag;
+#ifdef NIGHT
+in highp vec2 vGlowAt;
+flat in highp vec4 vGlowBox;
+flat in vec2 vLit;
+#endif
+$NIGHT_OUT
 $STATIC_TEXEL
 void main() {
-    frag = staticTexel(vUv, vEdge, vSnow);
+    vec4 c = staticTexel(vUv, vEdge, vSnow);
+    DONE(c, glowOn(vGlowAt, vGlowBox, vLit))
 }
 """
 
@@ -1761,8 +1955,17 @@ precision mediump float;
 uniform mediump sampler2DArray uSheet;
 in highp vec3 vUv;
 flat in highp vec4 vEdge;
+#ifdef NIGHT
+layout(location = 0) out vec4 frag;
+layout(location = 1) out vec4 oGlow;
+#else
 out vec4 frag;
+#endif
 void main() {
+#ifdef NIGHT
+    // Clear, so the shadow's blend leaves the glow as it is.
+    oGlow = vec4(0.0);
+#endif
     frag = vec4(0.0, 0.0, 0.0, texture(uSheet, vec3(clamp(vUv.xy, vEdge.xy, vEdge.zw), vUv.z)).r);
 }
 """
@@ -1808,6 +2011,11 @@ void main() {
         float hw = max(aB.x, 0.5);
         float ext = (aB.y > 0.5 ? hw : 0.0) + 1.0;
         p = mix(aA.xy - u * ext, aA.zw + u * ext, o.x) + n * (hw + 1.0) * (o.y * 2.0 - 1.0);
+#ifdef NIGHT
+    } else if (kind == 5) {
+        vUv = o * 2.0 - 1.0;
+        p = aA.xy + aA.zw * vUv.x + aB.xy * vUv.y;
+#endif
     } else {
         vec2 lo = min(min(aA.xy, aA.zw), min(aB.xy, aB.zw)) - 1.0;
         vec2 hi = max(max(aA.xy, aA.zw), max(aB.xy, aB.zw)) + 1.0;
@@ -1835,6 +2043,9 @@ uniform mediump sampler2D uP4;
 uniform mediump sampler2D uP5;
 uniform mediump sampler2D uP6;
 uniform mediump sampler2D uP7;
+#ifdef NIGHT
+uniform vec4 uNight;
+#endif
 in vec2 vPos;
 in vec2 vUv;
 flat in int vKind;
@@ -1867,9 +2078,20 @@ void main() {
         frag = vec4(0.0);
         return;
     }
+    // By night a glow is added to what's there, and all but what's marked bright takes the tint.
+    vec3 tint = vec3(1.0);
+#ifdef NIGHT
+    if (vKind == 5) {
+        float near = max(0.0, 1.0 - length(vUv));
+        frag = vec4(vC.rgb * near * near * (3.0 - 2.0 * near) * uNight.a, 0.0);
+        return;
+    }
+    if (vShadow > -0.5) tint = uNight.rgb;
+#endif
     if (vKind == 0 || vKind == 4) {
         vec4 t = page(vUnit, clamp(vUv, vEdge.xy, vEdge.zw));
         frag = vKind == 4 ? t : vShadow > 0.5 ? vec4(0.0, 0.0, 0.0, t.a * vC.a) : t * vC;
+        frag.rgb *= tint;
         return;
     }
     float cover;
@@ -1899,5 +2121,6 @@ void main() {
         cover = clamp(m + 0.5, 0.0, 1.0);
     }
     frag = vC * cover;
+    frag.rgb *= tint;
 }
 """

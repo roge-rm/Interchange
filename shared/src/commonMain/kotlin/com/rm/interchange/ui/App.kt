@@ -1737,6 +1737,8 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             clockFrames = windows.desktop || !windows.isOpen(Win.Map),
             onRightClick = { cancelling[0]() },
             follow = cards.follow,
+            night = settings.night,
+            paused = { clock.paused },
             overlays = (if (settings.grid) MapOverlays.GRID else 0) or (if (settings.heights) MapOverlays.HEIGHTS else 0) or
                 (if (settings.snow) MapOverlays.SNOW else 0) or (if (settings.condition) MapOverlays.CONDITION else 0) or (if (settings.safeColours) MapOverlays.SAFE else 0),
             labels = { into ->

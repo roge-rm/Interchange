@@ -28,11 +28,14 @@ internal const val LIVE_LINE = 1
 internal const val LIVE_SHAPE = 2
 internal const val LIVE_COVER = 3
 internal const val LIVE_PIECE = 4
+/** Light added over what's there by night, fading out from its middle: where that is, then its two half axes. */
+internal const val LIVE_GLOW = 5
 
 /**
  * Floats an instance takes: kind, page, depth, shadow; then four of where (a sprite's screen rect, a line's ends, a
  * shape's first two corners); four more (a sprite's page rect in texels, a line's half width and 1 for a round cap,
- * a shape's last two corners); then the colour, premultiplied, or a sprite's tint.
+ * a shape's last two corners); then the colour, premultiplied, or a sprite's tint. Shadow is -1 for what keeps its
+ * colours at night.
  */
 internal const val LIVE_FLOATS = 16
 
@@ -278,6 +281,9 @@ internal class LiveBuilder(private val atlas: LiveAtlas, private val source: Liv
     private var seen = IntArray(64)
     private var frame = 0
 
+    /** Set while what goes in keeps its colours at night, as a signal does. */
+    var bright = false
+
     /** The depth shapes go in at: 1 for uncut. */
     var z = 1f
 
@@ -293,6 +299,7 @@ internal class LiveBuilder(private val atlas: LiveAtlas, private val source: Liv
         n = 0
         covers = 0
         z = 1f
+        bright = false
         inGarage = NOWHERE
         missing = false
         coverTiles.clear()
@@ -583,6 +590,10 @@ internal class LiveBuilder(private val atlas: LiveAtlas, private val source: Liv
         put(color, LIVE_SHAPE, xy[0], xy[1], xy[2], xy[3], xy[4], xy[5], xy[2 * last], xy[2 * last + 1])
     }
 
+    /** Light of [color] over the ellipse round ([x], [y]) with half axes ([ax], [ay]) and ([bx], [by]) on screen. */
+    fun glow(color: Color, x: Float, y: Float, ax: Float, ay: Float, bx: Float, by: Float) =
+        put(LIVE_GLOW, 0, z, 0f, x, y, ax, ay, bx, by, 0f, 0f, color.red, color.green, color.blue, 0f)
+
     private fun put(color: Color, kind: Int, a0: Float, a1: Float, a2: Float, a3: Float, b0: Float, b1: Float, b2: Float, b3: Float) {
         val a = color.alpha
         put(kind, 0, z, 0f, a0, a1, a2, a3, b0, b1, b2, b3, color.red * a, color.green * a, color.blue * a, a)
@@ -593,7 +604,7 @@ internal class LiveBuilder(private val atlas: LiveAtlas, private val source: Liv
         if ((n + 1) * LIVE_FLOATS > data.size) data = data.copyOf(data.size * 2)
         val o = n * LIVE_FLOATS
         val d = data
-        d[o] = kind.toFloat(); d[o + 1] = page.toFloat(); d[o + 2] = depth; d[o + 3] = shadow
+        d[o] = kind.toFloat(); d[o + 1] = page.toFloat(); d[o + 2] = depth; d[o + 3] = if (bright) -1f else shadow
         d[o + 4] = a0; d[o + 5] = a1; d[o + 6] = a2; d[o + 7] = a3
         d[o + 8] = b0; d[o + 9] = b1; d[o + 10] = b2; d[o + 11] = b3
         d[o + 12] = c0; d[o + 13] = c1; d[o + 14] = c2; d[o + 15] = c3

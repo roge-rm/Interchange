@@ -88,9 +88,10 @@ private fun spanKey(world: World, s: SpanView) = world.index(s.x0, s.y0).toLong(
 /**
  * Puts signals and trains into [live], the GPU map's moving layer, nearest last. Trains are placed between where
  * they were on the last two ticks, so they glide. While [holdNewSpans], a bridge or tunnel not drawn last frame stays
- * out, so a player's new one shows with its track once the GPU map has it. [look] is the time of year the map shows.
+ * out, so a player's new one shows with its track once the GPU map has it. [look] is the time of year the map shows. With [night]
+ * over 0, vehicles have their lights on.
  */
-internal fun DrawScope.drawMoving(world: World, view: View, sheets: Sheets, moving: Moving, live: LiveBuilder, holdNewSpans: Boolean = false, look: Int = Climate.SUMMER) {
+internal fun DrawScope.drawMoving(world: World, view: View, sheets: Sheets, moving: Moving, live: LiveBuilder, holdNewSpans: Boolean = false, look: Int = Climate.SUMMER, night: Float = 0f) {
     // The level's sheet, or the nearest one unpacked while it isn't yet, or the level itself while none is: what moves
     // then goes in uncut, under the loading cover, so the vehicle sheets go up alongside the static ones.
     val start = Zoom.levelFor(view.halfWidth)
@@ -348,6 +349,8 @@ internal fun DrawScope.drawMoving(world: World, view: View, sheets: Sheets, movi
         chain.clear()
         chainItems.clear()
     }
+    val lamps = night > 0f && view.halfWidth >= LAMPS_FROM
+    lampItems.clear()
     // Sim time in ticks, between the last two views, for turning ships; it stands still while paused.
     val beforeTick = before?.tick ?: v.tick
     turnEase.begin(beforeTick + (v.tick - beforeTick) * moving.between.toDouble(), v.count)
@@ -388,6 +391,7 @@ internal fun DrawScope.drawMoving(world: World, view: View, sheets: Sheets, movi
         if (v.flying(i)) {
             val fly = sheets.flyingCell(v.sprite(i), h16).toFloat()
             add(items, world, view, x, y, fly, FLYING_DEPTH, v.sprite(i), v.deck(i))
+            if (lamps) flyingLamps(world, view, items, x, y, angle, v.length(i), v.deck(i))
             add(items, world, view, x + SUN_X * v.deck(i), y + SUN_Y * v.deck(i), fly, -0.4f, v.sprite(i), shadow = true)
             continue
         }
@@ -406,6 +410,7 @@ internal fun DrawScope.drawMoving(world: World, view: View, sheets: Sheets, movi
         val deck = v.deck(i)
         if (deck >= 0f || onRamp(world, x, y)) reach += ON_DECK
         val item = add(items, world, view, x, y, cell.toFloat(), reach, v.sprite(i), deck, wreck = v.wrecked(i))
+        if (lamps && item != null && !inShed && !v.wrecked(i)) lampsOf(world, view, moving.now.spans, item, key, x, y, angle, v.length(i), deck)
         // Train cars on the ground in a row join the chain; anything else ends it.
         val joins = item != null && key >= 0 && deck < 0f && !inShed
         if (!joins || key != chainKey + 1 || key / 256 != chainKey / 256) settle()
@@ -451,6 +456,12 @@ internal fun DrawScope.drawMoving(world: World, view: View, sheets: Sheets, movi
             }
         }
     }
+    // Lamps go by their vehicle's depth once it's settled.
+    for (l in lampItems) {
+        l.item[0] = l.of[0] + l.item[0]
+        items += l.item
+    }
+    lampItems.clear()
     val lit = if (view.halfWidth >= LIT_FROM) litPieces(world, view, moving, items) else emptyList()
     items.sortBy { it[0] }
     val cover = sheets.get(level)?.let { Cover(world, view, level, it, look) }
@@ -498,12 +509,25 @@ internal fun liveItems(
     cut: (Float, Float, Float, Float, Float, Float) -> Unit,
 ) {
     for (l in lit) cut(l[0], l[1], minOf(l[2], l[4]) - hw, minOf(l[3], l[5]) - hw, maxOf(l[2], l[4]) + hw, maxOf(l[3], l[5]) + hw)
+    live.bright = true
     for (edge in EDGE_FIRST) for (l in lit) {
         live.z = live.cut(l[0], l[1])
         live.drawLit(l[2], l[3], l[4], l[5], hw, edge, StrokeCap.Round)
     }
     live.z = 1f
     for (it in items) {
+        if (it[4].toInt() == GLOW) {
+            val low = it[12] >= 0f
+            val rx = abs(it[5]) + abs(it[7])
+            val ry = abs(it[6]) + abs(it[8])
+            if (low) cut(it[12], it[13], it[1] - rx, it[2] - ry, it[1] + rx, it[2] + ry)
+            live.z = if (low) live.cut(it[12], it[13]) else 1f
+            live.glow(Color(it[9], it[10], it[11]), it[1], it[2], it[5], it[6], it[7], it[8])
+            live.z = 1f
+            continue
+        }
+        // Signals, boards, fires and lit track are read or shine by night too.
+        live.bright = it[4].toInt().let { m -> if (m == SIGNALS) it[3].toInt() in SIGNAL_CELLS else m < 0 && m != WIRE && m != FENCE }
         if (live.drawShape(it, hw)) continue
         val model = it[4].toInt()
         if (model < 0) {
@@ -523,6 +547,9 @@ internal fun liveItems(
     }
 }
 
+/** The signals' own cells on the signals sheet, which bridges and tunnel mouths share. */
+private val SIGNAL_CELLS = (Atlas.SIGNAL + Atlas.SIGNAL_LIGHT).toHashSet()
+
 private val EDGE_FIRST = booleanArrayOf(true, false)
 
 /** Items that aren't sprites: a waypoint's post, wires over a piece of track, etc. */
@@ -535,6 +562,8 @@ private const val BUOY = -8
 private const val LIT = -9
 private const val CROSSING = -10
 private const val CROSSING_ARM = -11
+/** A lamp or its light on the ground: depth, x, y, 0, GLOW, two half axes on screen, red, green, blue, and the view point it's cut at or -1. */
+internal const val GLOW = -12
 /** Aircraft in the air go over everything; their shadows fall a little off from under them, by height, as the sun stands. */
 private const val FLYING_DEPTH = 1000f
 private const val SUN_X = 0.06f

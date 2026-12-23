@@ -215,6 +215,29 @@ class Sheets(private val scope: CoroutineScope) {
         return null
     }
 
+    /** What shines at night, or null if it can't be read. */
+    @OptIn(ExperimentalResourceApi::class)
+    suspend fun lights(): LightSheet? = try {
+        withContext(levelDecoder) {
+            warmWebp()
+            val cells = LightSheet.cells(readSheet("lights.bin"), StaticCells.BASE) ?: return@withContext null
+            val image = readSheet("lights.webp").decodeToImageBitmap()
+            val w = image.width
+            val out = ByteArray(w * image.height)
+            val strip = IntArray(w * SHADE_ROWS)
+            for (y in 0 until image.height step SHADE_ROWS) {
+                val n = minOf(SHADE_ROWS, image.height - y)
+                image.readMapPixels(strip, 0, y, w, n)
+                copyShade(strip, w * n, out, y * w)
+            }
+            LightSheet(w, image.height, out, cells)
+        }
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        logLine("Night lights: ${e.message.orEmpty()}")
+        null
+    }
+
     private var sources: List<VehicleSource?> = emptyList()
     private val vehicles = HashMap<Int, ImageBitmap>()
     private val vehiclesUnpacking = HashSet<Int>()

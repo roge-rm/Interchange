@@ -26,9 +26,9 @@ private fun slid(fronts: List<Front>, dayPart: Float): List<Front> = fronts.map 
  * The weather over the map: a shade of cloud under each low and fog banks, handed to [shades] for the GPU map to draw
  * at its frame's view, and rain or snow falling wherever it's falling on the map below. The drops and flakes are a
  * fixed set moving down the screen, each shown only where the weather under it would let it fall, so showers move
- * across with their front.
+ * across with their front. By [night] they're dimmer, though less than the map.
  */
-internal fun DrawScope.drawSky(world: World, view: View, moving: Moving, shades: MapShades) {
+internal fun DrawScope.drawSky(world: World, view: View, moving: Moving, shades: MapShades, night: Float = 0f) {
     shades.take()
     val weather = moving.now.weather ?: return
     val dayPart = ((moving.now.tick % world.dayTicks) + moving.between) / world.dayTicks
@@ -118,9 +118,16 @@ internal fun DrawScope.drawSky(world: World, view: View, moving: Moving, shades:
             py += stepY
         }
     }
-    if (flakes.isNotEmpty()) drawPoints(flakes, PointMode.Points, SNOWFLAKE, strokeWidth = 3.2f * unit, cap = StrokeCap.Round)
-    if (rains.isNotEmpty()) drawPoints(rains, PointMode.Lines, RAIN, strokeWidth = 1.2f * unit)
-    if (sleets.isNotEmpty()) drawPoints(sleets, PointMode.Lines, SLEET, strokeWidth = 1.2f * unit)
+    if (flakes.isNotEmpty()) drawPoints(flakes, PointMode.Points, dimmed(SNOWFLAKE, night), strokeWidth = 3.2f * unit, cap = StrokeCap.Round)
+    if (rains.isNotEmpty()) drawPoints(rains, PointMode.Lines, dimmed(RAIN, night), strokeWidth = 1.2f * unit)
+    if (sleets.isNotEmpty()) drawPoints(sleets, PointMode.Lines, dimmed(SLEET, night), strokeWidth = 1.2f * unit)
+}
+
+/** [c] halfway to what the map's darkened to at [night]. */
+private fun dimmed(c: Color, night: Float): Color {
+    if (night <= 0f) return c
+    val t = nightTint(night)
+    return c.copy(red = c.red * (1 + t[0]) / 2, green = c.green * (1 + t[1]) / 2, blue = c.blue * (1 + t[2]) / 2)
 }
 
 /** The drops on screen this frame, kept between frames to save making new lists. */

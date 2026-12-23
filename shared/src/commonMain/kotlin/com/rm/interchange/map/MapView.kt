@@ -47,6 +47,7 @@ import com.rm.interchange.res.loading_failed
 import com.rm.interchange.res.loading_sending
 import com.rm.interchange.res.loading_trains
 import com.rm.interchange.res.loading_unpacking
+import com.rm.interchange.sim.Calendar
 import com.rm.interchange.sim.World
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.pow
@@ -107,6 +108,9 @@ fun MapView(
     overlayKey: Any? = null,
     /** The overlays drawn into the ground, as [MapOverlays] bits. */
     overlays: Int = 0,
+    /** Night over the map, and whether the game's paused, which holds it. */
+    night: NightMode = NightMode.Off,
+    paused: () -> Boolean = { false },
     /** Town names, signs and payments, put into the GPU map's frame to draw over everything else at its view. */
     labels: (DrawScope.(MapLabels) -> Unit)? = null,
     /** Over even those: what the drag would cost, by the finger. */
@@ -138,6 +142,8 @@ fun MapView(
     DisposableEffect(gl) { onDispose { gl.close() } }
     gl.onSharp = onSharp
     gl.overlays = overlays
+    gl.nights = night != NightMode.Off
+    val nightClock = remember(world) { NightClock() }
     val measurer = com.rm.interchange.ui.rememberCappedMeasurer()
     val steps = arrayOf(
         stringResource(Res.string.loading_unpacking), stringResource(Res.string.loading_drawing),
@@ -401,10 +407,13 @@ fun MapView(
         follow?.held()
         val movingNow = if (gl.wantsMoving()) snap else null
         ClockDrawn.any = false
-        movingNow?.let { drawMoving(world, view, sheets, it, gl.live, gl.editWaiting, gl.showingLook) }
+        // Darkness would muddle the bands of colour, so the map's as by day under them.
+        val dark = nightClock.level(night, clock.elapsedNow().inWholeMilliseconds, paused(), isWinter(world))
+        gl.night = if (overlays and MapOverlays.BANDS != 0) 0f else dark
+        movingNow?.let { drawMoving(world, view, sheets, it, gl.live, gl.editWaiting, gl.showingLook, gl.night) }
         labels?.invoke(this, gl.labels)
         // The rain and snow draw here at the view as it is; the shades go to the GPU map.
-        movingNow?.let { drawSky(world, view, it, gl.shades) }
+        movingNow?.let { drawSky(world, view, it, gl.shades, gl.night) }
         val now = clock.elapsedNow().inWholeMilliseconds
         val draw = overlay
         val w = size.width.toInt()
@@ -454,6 +463,9 @@ fun MapView(
     }
 }
 
+/** Whether it's November to February in [world], for a longer night. */
+private fun isWinter(world: World) = Calendar.month(world.startYear, world.day).let { it >= 10 || it <= 1 }
+
 /** The box round [from], [to] and what [input] says it'd build past them, as x0, y0, x1, y1. */
 private fun editArea(input: MapInput, from: Pick, to: Pick): IntArray {
     val box = intArrayOf(minOf(from.tileX, to.tileX), minOf(from.tileY, to.tileY), maxOf(from.tileX, to.tileX), maxOf(from.tileY, to.tileY))
@@ -486,6 +498,8 @@ object MapOverlays {
     const val CONDITION = 8
     /** The colour-blind safe colours for the bands above; only drawn along with one of them. */
     const val SAFE = 16
+    /** Those that colour the ground. */
+    const val BANDS = HEIGHTS or SNOW or CONDITION
 }
 
 /**

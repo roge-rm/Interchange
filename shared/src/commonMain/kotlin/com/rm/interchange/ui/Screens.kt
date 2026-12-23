@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.unit.sp
+import com.rm.interchange.map.NightMode
 import com.rm.interchange.map.mapPicture
 import com.rm.interchange.map.mapPictureFlat
 import com.rm.interchange.platform.MapLimits
@@ -714,6 +715,14 @@ private fun SettingsPage(section: SettingsSection, settings: Settings) {
         SettingsSection.Map -> {
             Head(stringResource(Res.string.overlays))
             OverlayToggles(settings)
+            Head(stringResource(Res.string.night))
+            FillChips(NightMode.entries, settings.night, {
+                stringResource(when (it) {
+                    NightMode.Off -> Res.string.night_off
+                    NightMode.Cycle -> Res.string.night_cycle
+                    NightMode.Always -> Res.string.night_always
+                })
+            }) { settings.pickNight(it) }
             TogglePill(stringResource(Res.string.first_route_setting), settings.checklist, Modifier.fillMaxWidth()) { settings.checklist = it; settings.save() }
         }
         SettingsSection.Sound -> {

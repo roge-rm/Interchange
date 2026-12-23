@@ -70,6 +70,84 @@ vec4 staticTexel(highp vec3 uv, highp vec4 edge, float snow) {
 """
 
 /**
+ * GLSL for a night vertex shader: lightAt gives where corner o of cell c's quad is on the sheet of what shines, with
+ * the cell's box there, and in lit how bright a window's grey has to be to be lit, by a hash of the world tile it
+ * stands on, -1 for a cell that has none, then 1 if all of it's always on. Needs [SPRITE_PLACE] before it.
+ */
+internal val LIGHT_PLACE = """
+uniform highp isampler2D uLightCells;
+vec2 lightAt(int c, vec2 o, int tile, out vec4 box, out vec2 lit) {
+    ivec2 at = ivec2(c % $CELLS_ACROSS * 2, c / $CELLS_ACROSS);
+    ivec4 b = texelFetch(uLightCells, at, 0);
+    ivec4 d = texelFetch(uLightCells, at + ivec2(1, 0), 0);
+    box = vec4(float(b.x), float(b.y), float(b.x + b.z), float(b.y + b.w));
+    lit = vec2(-1.0, 0.0);
+    if (b.z == 0) return vec2(0.0);
+    uint h = uint(tile) * 2654435761u;
+    h = (h ^ (h >> 15)) * 2246822519u;
+    h ^= h >> 13;
+    float r = float(h & 1023u) / 1023.0;
+    // From a third to most of the windows, and one building in ten all dark.
+    lit = vec2((h >> 10) % 10u == 0u ? 2.0 : 0.42 + r * 0.38, float(d.z));
+    ivec2 t = ivec2(c % $CELLS_ACROSS * 2, uLevel * uCellRows + c / $CELLS_ACROSS);
+    ivec4 p = texelFetch(uCells, t, 0);
+    ivec4 q = texelFetch(uCells, t + ivec2(1, 0), 0);
+    vec2 on = (vec2(float(q.y), float(q.z)) + o * vec2(float(p.w), float(q.x))) * uToSource;
+    return on - vec2(float(d.x), float(d.y)) + box.xy;
+}
+"""
+
+/**
+ * GLSL for the night's colours: uNight is what the map is multiplied by, then how strongly lamps shine. A glow up to a
+ * half is lamplight on what's there, past that a lit window. c is premultiplied.
+ */
+internal const val NIGHT_MIX = """
+uniform vec4 uNight;
+vec4 nightMix(vec4 c, float glow) {
+    float pool = min(glow * 2.0, 1.0) * uNight.a;
+    float window = max(glow * 2.0 - 1.0, 0.0) * uNight.a;
+    vec3 lit = c.rgb * mix(uNight.rgb, max(uNight.rgb, vec3(1.0, 0.93, 0.80)), pool);
+    vec3 warm = vec3(1.0, 0.80, 0.44) * (0.8 * c.a + 0.2 * max(c.r, max(c.g, c.b)));
+    return vec4(mix(lit, warm, window), c.a);
+}
+"""
+
+/**
+ * GLSL for a static fragment shader's outputs: DONE(c, g) puts out premultiplied colour c, and by night with glow g,
+ * which also goes to the square's second texture. By day g is never worked out.
+ */
+internal const val NIGHT_OUT = """
+#ifdef NIGHT
+layout(location = 0) out vec4 frag;
+layout(location = 1) out vec4 oGlow;
+$NIGHT_MIX
+uniform mediump sampler2D uLights;
+uniform highp vec2 uLightsSize;
+uniform highp int uLevel;
+float glowOn(highp vec2 at, highp vec4 box, vec2 lit) {
+    if (lit.x < 0.0 || at.x < box.x || at.y < box.y || at.x > box.z || at.y > box.w) return 0.0;
+    float lod = clamp(float(uLevel) - 1.0, 0.0, 3.0);
+    float v = textureLod(uLights, at / uLightsSize, lod).r;
+    if (lit.y > 0.5) return v;
+    if (lod < 0.5) {
+        // The window's grey is the brightest of the four texels, and how far it's into the window makes a clean edge.
+        ivec2 i = ivec2(floor(at - 0.5));
+        float grey = max(max(texelFetch(uLights, i, 0).r, texelFetch(uLights, i + ivec2(1, 0), 0).r),
+            max(texelFetch(uLights, i + ivec2(0, 1), 0).r, texelFetch(uLights, i + ivec2(1, 1), 0).r));
+        return grey < lit.x ? 0.0 : smoothstep(0.35, 0.65, v / grey);
+    }
+    // Further out a window is smaller than a texel, so it goes by how much of it there is.
+    if (lod < 1.5) return smoothstep(lit.x * 0.7 - 0.1, lit.x * 0.7 + 0.15, v);
+    return lit.x > 1.0 ? 0.0 : clamp(v * (1.3 - lit.x) * 1.7, 0.0, 1.0);
+}
+#define DONE(c, g) { float glow_ = g; frag = nightMix(c, glow_); oGlow = vec4(glow_ * (c).a, 0.0, 0.0, (c).a); }
+#else
+out vec4 frag;
+#define DONE(c, g) frag = c;
+#endif
+"""
+
+/**
  * The first pass's vertex shader (GLSL ES 3.00): each instance is a [GroundRecord] or, with type [GroundRecord.SPRITE],
  * a sprite (cell and snow tile in aA, anchor in aB, placed by [SPRITE_PLACE]). A tile's top is two triangles split
  * along the diagonal the tile recorder splits it by; an earth face is a quad down to height -2. The weather comes from [GroundWeather] by world corner.
@@ -102,6 +180,10 @@ flat out vec4 vEdge;
 flat out float vSpriteSnow;
 flat out int vWear;
 out vec3 vUv;
+#ifdef NIGHT
+out vec2 vGlowAt;
+$LIGHT_PLACE
+#endif
 
 // No const arrays in these shaders: with one, SwiftShader (and it seems Adreno) reads every uniform as 0 and nothing draws.
 // Corner c of a tile, 0 top, 1 right, 2 bottom, 3 left.
@@ -147,6 +229,12 @@ void main() {
         vec2 o = vec2(float(id & 1), float(id >> 1));
         p = spriteAt(int(aA.x), aB, o, vUv, vEdge);
         vSpriteSnow = snowCover(aA.y == 0xffffffffu ? -1 : int(aA.y));
+#ifdef NIGHT
+        // A sprite has no relief or ice, so what shines on it goes in those.
+        vec2 lit;
+        vGlowAt = lightAt(int(aA.x), o, int(aA.y), vRel, lit);
+        vIce.xy = lit;
+#endif
     } else {
         ivec2 tile = ivec2(int(aA.x & 0xffffu), int(aA.x >> 16));
         vec4 h = vec4(float(aA.y & 255u), float((aA.y >> 8) & 255u), float((aA.y >> 16) & 255u), float(aA.y >> 24));
@@ -156,6 +244,12 @@ void main() {
             int c = h.y == h.w ? (id < 2 ? id : 5 - id) : (id < 2 ? 1 - id : id);
             p = place(vec2(tile) + corner(c), h[c]);
             vUv = vec3(corner(c), 0.0);
+#ifdef NIGHT
+            // A street lamp on every other tile of a town's paved streets, the same ones at every turn.
+            int street = int(aA.w & 0xffffu);
+            ivec2 on = worldTile(tile);
+            if ((street & 4112) == 4112 && (street & 128) == 0 && ((on.x + on.y) & 1) == 0) vUv.z = 1.0;
+#endif
             for (int k = 0; k < 4; k++) {
                 uvec4 w = texelFetch(uWeather, worldCorner(tile + ivec2(corner(k))), 0);
                 vSnow[k] = float(w.r) * 0.25;
@@ -198,7 +292,9 @@ uniform highp sampler2D uLegs;
 uniform int uLegCount[6];
 uniform vec4 uGrade[8];
 uniform int uOverlay;
+#ifndef NIGHT
 uniform int uLevel;
+#endif
 flat in uvec4 vA;
 flat in ivec2 vB;
 flat in vec4 vRel;
@@ -211,7 +307,10 @@ flat in vec4 vEdge;
 flat in float vSpriteSnow;
 flat in int vWear;
 in vec3 vUv;
-out vec4 frag;
+#ifdef NIGHT
+in vec2 vGlowAt;
+#endif
+$NIGHT_OUT
 $STATIC_TEXEL
 
 const vec3 FOAM = ${rgb(0xe8f0f4)};
@@ -473,11 +572,12 @@ float side(int e, float u, float v) {
 void main() {
     uint type = (vA.z >> 20) & 3u;
     if (type == 3u) {
-        frag = staticTexel(vUv, vEdge, vSpriteSnow);
+        vec4 c = staticTexel(vUv, vEdge, vSpriteSnow);
+        DONE(c, glowOn(vGlowAt, vRel, vIce.xy))
         return;
     }
     if (type != 0u) {
-        frag = vec4(type == 1u ? EARTH_DARK : EARTH_LIGHT, 1.0);
+        DONE(vec4(type == 1u ? EARTH_DARK : EARTH_LIGHT, 1.0), 0.0)
         return;
     }
     vec2 uv = clamp(vUv.xy, 0.0, 0.99999);
@@ -590,7 +690,7 @@ void main() {
         col = col.r + col.g + col.b > 380.0 / 255.0 ? floor(col * 255.0 * 150.0 / 256.0) / 255.0 : mix(col, GRID_LIGHT, 0.4);
     }
 #endif
-    frag = vec4(col, 1.0);
+    DONE(vec4(col, 1.0), vUv.z * 0.42 * (1.0 - smoothstep(0.05, 0.5, length(uv - 0.5))))
 }
 """
 
@@ -599,3 +699,6 @@ void main() {
  * about 8 fps in a pinch sweep even with every overlay off.
  */
 internal fun withOverlays(source: String) = source.replaceFirst("#version 300 es\n", "#version 300 es\n#define OVERLAYS\n")
+
+/** [source] with the night's code in, for the programs drawn with only while it's dark. */
+internal fun withNight(source: String) = source.replaceFirst("#version 300 es\n", "#version 300 es\n#define NIGHT\n")

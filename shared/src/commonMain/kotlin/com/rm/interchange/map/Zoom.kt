@@ -7,8 +7,11 @@ internal object Zoom {
     /** Half a tile's width at each level, sharpest first. */
     val LEVELS = floatArrayOf(128f, 64f, 32f, 16f, 8f, 4f)
 
+    /** The heap, in bytes, that counts as plenty: under it the sharpest sheets and [NightMode.usual]'s night are left out. */
+    const val PLENTY = 400L * 1024 * 1024
+
     /** The sharpest level drawn. Level 0's sheets take some 130 MB, more than a small heap holds with everything else. */
-    val SHARPEST = if (heapBytes() >= 400L * 1024 * 1024) 0 else 1
+    val SHARPEST = if (heapBytes() >= PLENTY) 0 else 1
 
     /** How far above its place at height 0 a tile can draw: the highest land and what stands on it, trees and roofs. */
     fun above(hw: Float) = World.MAX_HEIGHT * hw / 4 + 3 * hw + 2

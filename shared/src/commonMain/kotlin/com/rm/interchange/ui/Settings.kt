@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.rm.interchange.map.NightMode
 import com.rm.interchange.platform.files
 import com.rm.interchange.sim.StopKind
 
@@ -23,6 +24,17 @@ class Settings {
     var snow by mutableStateOf(false)
     /** Track coloured by its condition. */
     var condition by mutableStateOf(false)
+    /** Night over the map; [NightMode.usual] till it's set. */
+    var night by mutableStateOf(NightMode.usual())
+    /** Whether [night] was picked, so one that wasn't follows the machine. */
+    private var nightSet = false
+
+    fun pickNight(mode: NightMode) {
+        night = mode
+        nightSet = true
+        save()
+    }
+
     /** Priority track and road, and the next days' snow risk on the company's lines, lit over the map. */
     var priority by mutableStateOf(false)
     var risk by mutableStateOf(false)
@@ -73,7 +85,7 @@ class Settings {
     }
 
     fun save() {
-        files.write(FILE, ("language=$language\ncolours=${if (safeColours) "safe" else "standard"}\nautosave=$autosave\ngrid=$grid\nheights=$heights\nsnow=$snow\ncondition=$condition\nreserved=$reserved\npriority=$priority\nrisk=$risk\n" +
+        files.write(FILE, ("language=$language\ncolours=${if (safeColours) "safe" else "standard"}\nautosave=$autosave\ngrid=$grid\nheights=$heights\nsnow=$snow\ncondition=$condition\n${if (nightSet) "night=${night.key}\n" else ""}reserved=$reserved\npriority=$priority\nrisk=$risk\n" +
             "sound=$sound\nworld=$world\ntools=$tools\nmusic=$music\naudioOutput=${audioOutput.replace('\n', ' ').replace('\r', ' ')}\n" +
             "player=${playerName.replace('\n', ' ')}\naddress=${lastAddress.replace('\n', ' ')}\nclient=$client\n" +
             "edgeScroll=$edgeScroll\nminimap=${minimap ?: "auto"}\ninterfaceSize=$interfaceSize\nstops=$stops\nsorts=${TableSort.write(sorts)}\nplaces=${OpenWindows.write(places)}\nkeys=${KeyMap.bindings.write()}\n" +
@@ -110,6 +122,7 @@ class Settings {
                     "places" -> s.places.putAll(OpenWindows.read(v))
                     "keys" -> KeyMap.bindings = KeyBindings.parse(v)
                     "condition" -> s.condition = v == "true"
+                    "night" -> NightMode.of(v)?.let { s.night = it; s.nightSet = true }
                     "reserved" -> s.reserved = v == "true"
                     "priority" -> s.priority = v == "true"
                     "risk" -> s.risk = v == "true"

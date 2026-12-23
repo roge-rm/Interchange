@@ -191,6 +191,10 @@
     <string name="start_game">Start</string>
 
     <!-- Settings. -->
+    <string name="night">Night</string>
+    <string name="night_off">Off</string>
+    <string name="night_cycle">Cycle</string>
+    <string name="night_always">Always night</string>
     <string name="colours">Colours</string>
     <string name="colours_standard">Standard</string>
     <string name="colours_safe">Colour-blind safe</string>

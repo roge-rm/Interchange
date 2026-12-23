@@ -1,6 +1,7 @@
 package com.rm.interchange.ui
 
 import com.rm.interchange.platform.Files
+import com.rm.interchange.map.NightMode
 import com.rm.interchange.platform.files
 import com.rm.interchange.sim.NewGame
 import com.rm.interchange.sim.Region
@@ -8,6 +9,7 @@ import com.rm.interchange.sim.World
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -34,6 +36,18 @@ class SavedGamesTest {
     }
 
     private fun games() = SavedGames.list().filter { it.auto }.map { it.game }
+
+    @Test
+    fun theNightSettingIsKeptOncePicked() {
+        val s = Settings.load()
+        assertEquals(NightMode.usual(), s.night)
+        s.save()
+        assertFalse("night=" in files.read("settings.txt")!!.decodeToString())
+        for (m in NightMode.entries) {
+            s.pickNight(m)
+            assertEquals(m, Settings.load().night)
+        }
+    }
 
     @Test
     fun theNewestFiveAreKept() {
