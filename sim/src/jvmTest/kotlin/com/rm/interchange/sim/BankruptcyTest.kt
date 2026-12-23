@@ -158,4 +158,30 @@ class BankruptcyTest {
         other.apply(Command.BuyCompany(rival, 0))
         assertTrue(!other.companies[0].gone)
     }
+
+    @Test
+    fun boughtVehiclesGetFreeNumbersAndKeepTheirNames() {
+        val w = game()
+        w.days(200)
+        val c = w.companies[w.rivals.first { it.routes.isNotEmpty() }.company]
+        val theirs = w.roadVehicles.filter { it != null && it.owner == c.id }.map { it!! }
+        assertTrue(theirs.size >= 2, "${theirs.size}")
+        // The first of theirs becomes ours with their second's number, and their last keeps a number we don't have.
+        val ours = theirs.first()
+        ours.owner = 0
+        ours.number = theirs[1].number
+        val free = theirs.maxOf { it.number } + 5
+        theirs.last().number = if (theirs.size > 2) free else theirs.last().number
+        theirs[1].name = "Old Faithful"
+        val copy = Save.read(Save.write(w))
+        for (g in listOf(w, copy)) g.takeOver(g.companies[c.id], g.companies[0])
+        val numbers = w.roadVehicles.filter { it != null && it.owner == 0 }.map { it!!.number }
+        assertEquals(numbers.size, numbers.toSet().size, "$numbers")
+        assertTrue(numbers.all { it > 0 })
+        assertEquals("Old Faithful", theirs[1].name)
+        assertTrue(theirs[1].number != ours.number)
+        if (theirs.size > 2) assertEquals(free, theirs.last().number)
+        assertEquals(w.roadVehicles.map { it?.number }, copy.roadVehicles.map { it?.number })
+        assertEquals(w.checksum(), copy.checksum())
+    }
 }

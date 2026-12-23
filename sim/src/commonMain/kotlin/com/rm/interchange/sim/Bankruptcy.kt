@@ -126,6 +126,7 @@ internal fun World.takeOver(from: Company, to: Company) {
     for (s in spans) if (s != null && s.owner == from.id) s.owner = to.id
     for (p in airports) if (p != null && p.owner == from.id) p.owner = to.id
     // Groups stay with the old company, so its vehicles leave theirs; ids would name the buyer's groups.
+    for (list in listOf<List<Carrier?>>(trains, roadVehicles, ships, aircraft)) joinNumbers(list, from.id, to.id)
     for (t in trains) if (t != null && t.owner == from.id) { t.owner = to.id; t.group = -1 }
     for (v in roadVehicles) if (v != null && v.owner == from.id) { v.owner = to.id; v.group = -1 }
     for (v in ships) if (v != null && v.owner == from.id) { v.owner = to.id; v.group = -1 }
@@ -156,6 +157,22 @@ internal fun World.takeOver(from: Company, to: Company) {
     networkChanged()
     roadsChanged()
     catchmentDirty = true
+}
+
+/** Gives [from]'s vehicles in [list] whose number one of [to]'s has a free one, in order of id. The rest keep theirs. */
+private fun joinNumbers(list: List<Carrier?>, from: Int, to: Int) {
+    val taken = HashSet<Int>()
+    val used = HashSet<Int>()
+    for (v in list) if (v != null) {
+        if (v.owner == to) taken += v.number
+        if (v.owner == to || v.owner == from) used += v.number
+    }
+    var n = 1
+    for (v in list) if (v != null && v.owner == from && (v.number <= 0 || v.number in taken)) {
+        while (n in used) n++
+        v.number = n
+        used += n
+    }
 }
 
 /** [c] goes under: its vehicles are gone, its track, stations and depots taken up, and its roads left to everyone. */
