@@ -1202,7 +1202,7 @@ private const val ON_DECK = 0.9f
 private const val DEPOT_DEPTH = 0.95f
 
 /** The most ticks between two views that vehicles are drawn gliding between them. */
-private const val GLIDE_TICKS = 8f
+internal const val GLIDE_TICKS = 8f
 
 private fun DrawScope.add(items: ArrayList<FloatArray>, world: World, view: View, x: Float, y: Float, cell: Float, reach: Float = 0f, model: Int = -1, deck: Float = -1f, shadow: Boolean = false, wreck: Boolean = false): FloatArray? {
     val vx = view.toViewX(x, y)

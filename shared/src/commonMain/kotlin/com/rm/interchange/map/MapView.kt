@@ -121,6 +121,8 @@ fun MapView(
     onHover: (Offset?) -> Unit = {},
     /** Whether rain, snow, fire and lit crossings draw by the clock; off while a window like the overview covers the map. */
     clockFrames: Boolean = true,
+    /** Keeps the view on a vehicle. */
+    follow: Follow? = null,
     /** A right click: the right button pressed and let go without moving. */
     onRightClick: () -> Unit = {},
 ) {
@@ -299,6 +301,7 @@ fun MapView(
                 }
                 var mode = Mode.Undecided
                 var lastCentre = Offset.Unspecified
+                var twoFrom = Offset.Zero
                 var lastSpan = 0f
                 // The drag's first and last tiles.
                 var from: Pick? = null
@@ -314,9 +317,11 @@ fun MapView(
                         val centre = (a + b) / 2f
                         val span = (a - b).getDistance()
                         if (mode == Mode.Two && lastCentre != Offset.Unspecified) {
-                            view.pan(centre.x - lastCentre.x, centre.y - lastCentre.y)
+                            // Fingers drift while they pinch, so a vehicle is only let go of once they've moved some way.
+                            if (!view.following || (centre - twoFrom).getDistance() > PINCH_DRIFT.toPx()) view.pan(centre.x - lastCentre.x, centre.y - lastCentre.y)
                             if (lastSpan > 0f && span > 0f) view.zoomAt(span / lastSpan, centre.x, centre.y, w, h)
                         }
+                        if (mode != Mode.Two) twoFrom = centre
                         mode = Mode.Two
                         lastCentre = centre
                         lastSpan = span
@@ -390,8 +395,11 @@ fun MapView(
         sheets.revision.intValue
         redraw.longValue
         gl.revision.intValue
+        val snap = moving()
+        follow?.aim(snap)
         gl.show(view, sheets, size.width.toInt(), size.height.toInt())
-        val movingNow = if (gl.wantsMoving()) moving() else null
+        follow?.held()
+        val movingNow = if (gl.wantsMoving()) snap else null
         ClockDrawn.any = false
         movingNow?.let { drawMoving(world, view, sheets, it, gl.live, gl.editWaiting, gl.showingLook) }
         labels?.invoke(this, gl.labels)
@@ -492,6 +500,9 @@ internal object ClockDrawn {
  * How long the map keeps drawing every display frame after the view or the game last changed, in milliseconds: past
  * the GPU map's look for changes every quarter second ([GlScene]'s CHECK_MILLIS), so what a change moved is drawn.
  */
+/** How far two fingers move together before the map lets go of a vehicle it follows. */
+private val PINCH_DRIFT = 48.dp
+
 private const val SETTLE_MILLIS = 400L
 
 /** How often the map draws for what moves by the clock alone, as rain while paused: about 20 a second. */

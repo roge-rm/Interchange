@@ -28,6 +28,10 @@ class View(val mapWidth: Int, val mapHeight: Int) {
     var zoomedX = Float.NaN
     var zoomedY = Float.NaN
 
+    /** Whether it's kept on a vehicle by a [Follow], so zooming stays put, and what the [Follow] does once it has turned. */
+    var following = false
+    internal var onTurned: (() -> Unit)? = null
+
     /** Whether a finger moved the view ([pan], [zoomAt]) since this was last cleared, by the GPU map once a frame. */
     var gestured = false
     /** Focus x, y and zoom before a finger first moved the view since [gestured] was cleared, and after its last move. */
@@ -77,6 +81,7 @@ class View(val mapWidth: Int, val mapHeight: Int) {
     fun takeTurns() {
         turnBy(turnsAsked)
         turnsAsked = 0
+        onTurned?.invoke()
     }
 
     /** The world x of view tile ([vx], [vy]). */
@@ -291,6 +296,11 @@ fun View.zoomAt(by: Float, px: Float, py: Float, w: Float, h: Float) {
     fingerStart()
     zoomedX = px
     zoomedY = py
+    if (following) {
+        // The vehicle stays where it is on the screen.
+        zoom(by)
+        return fingerEnd()
+    }
     val a0 = (px - w / 2) / halfWidth
     val b0 = (py - h / 2) / halfHeight
     zoom(by)
