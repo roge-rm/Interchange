@@ -23,7 +23,7 @@ sealed interface Pane {
 /** The windows there's one of each of. */
 enum class Win(override val modal: Boolean = false) : Pane {
     Menu(true), Load(true), Settings(true), Packs(true), Overlays, Map, Finances, Vehicles, Attention, Services, Upgrades, Industries, Contracts,
-    Values, Companies, Insignia, Subsidies, Goals, Chronicle, Multiplayer(true), Players(true), Chat, Scenarios(true), Campaign(true),
+    Values, Companies, Milestones, Insignia, Subsidies, Goals, Chronicle, Multiplayer(true), Players(true), Chat, Scenarios(true), Campaign(true),
     Scenario(true), SaveScenario(true), SaveName(true), Intro(true), Outcome(true);
 
     override val place get() = name
@@ -31,6 +31,12 @@ enum class Win(override val modal: Boolean = false) : Pane {
 
 /** A town's hall. */
 data class TownPane(val id: Int) : Pane { override val place get() = "Town" }
+
+/** The summary of the ten years before [year]. */
+data class DecadePane(val year: Int) : Pane {
+    override val key get() = "Decade"
+    override val place get() = "Decade"
+}
 
 /** A service and its timetable. */
 data class ServicePane(val id: Int) : Pane { override val place get() = "Service" }

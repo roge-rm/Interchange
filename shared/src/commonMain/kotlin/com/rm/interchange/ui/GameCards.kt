@@ -17,11 +17,13 @@ import androidx.compose.ui.unit.dp
 import com.rm.interchange.map.Sheets
 import com.rm.interchange.map.View
 import com.rm.interchange.server.GameThread
+import com.rm.interchange.sim.Autorenew
 import com.rm.interchange.sim.Calendar
 import com.rm.interchange.sim.VehicleKind
 import com.rm.interchange.sim.World
 import com.rm.interchange.sim.WorldView
 import com.rm.interchange.sim.price
+import com.rm.interchange.sim.vehicleRef
 import kotlinx.coroutines.delay
 
 /** What a card shows of the game at one moment. */
@@ -44,6 +46,13 @@ class GameCards internal constructor(
     var inspect: () -> Unit = {}
     var listHeight by mutableStateOf(320.dp)
     val attention = AttentionFeed()
+    /** Keeps the map on a vehicle, in the part with no window over it. */
+    val follow = com.rm.interchange.map.Follow(world, view).also {
+        it.spot = {
+            if (mapSize.width <= 0f) 0f to 0f
+            else windows.clearSpot(mapSize.width / density, mapSize.height / density).let { s -> s.x * density - mapSize.width / 2 to s.y * density - mapSize.height / 2 }
+        }
+    }
     /** The game for the cards on desktop, a few times a second. */
     var feed by mutableStateOf<CardFeed?>(null)
         private set
@@ -85,6 +94,19 @@ class GameCards internal constructor(
             },
             at,
         )
+    }
+
+    /** Follows the vehicle whose card is in front, or lets go; false with no such card. */
+    fun followCard(): Boolean {
+        if (follow.ref >= 0) { follow.stop(); return true }
+        follow.start(when (val s = windows.card) {
+            is Selection.Train -> vehicleRef(Autorenew.TRAIN, s.id)
+            is Selection.RoadVehicle -> vehicleRef(Autorenew.ROAD, s.id)
+            is Selection.Ship -> vehicleRef(Autorenew.SHIP, s.id)
+            is Selection.Aircraft -> vehicleRef(Autorenew.AIRCRAFT, s.id)
+            else -> return false
+        })
+        return true
     }
 
     /** Goes to station [id] and opens its card. */
@@ -179,7 +201,7 @@ fun SelectionCard(cards: GameCards, sel: Selection, feed: CardFeed, modifier: Mo
     val adding = cards.adding == sel
     CompositionLocalProvider(
         LocalSheets provides cards.sheets, LocalBuyListHeight provides cards.listHeight, LocalPrices provides wv?.prices,
-        LocalEnergy provides (wv?.energy == true), LocalNetwork provides feed.network,
+        LocalEnergy provides (wv?.energy == true), LocalNetwork provides feed.network, LocalCards provides cards,
     ) {
         if (sel is Selection.Tile) InspectCard(world, sel.x, sel.y, { windows.open(TownPane(it)) }, close, modifier)
         else if (wv != null) when (sel) {

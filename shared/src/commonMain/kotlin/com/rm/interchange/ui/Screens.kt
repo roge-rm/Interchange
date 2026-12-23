@@ -92,6 +92,8 @@ import com.rm.interchange.sim.Packs
 import com.rm.interchange.sim.Region
 import com.rm.interchange.sim.Roster
 import com.rm.interchange.sim.StopKind
+import com.rm.interchange.sim.mayRenameTown
+import com.rm.interchange.sim.rankOf
 import com.rm.interchange.sim.World
 import com.rm.interchange.sim.price
 import kotlinx.coroutines.Dispatchers
@@ -703,7 +705,7 @@ private fun SettingsPage(section: SettingsSection, settings: Settings) {
                 Grid(StopKind.entries, 3) { k ->
                     TogglePill(stopTitle(k), settings.stops and k.bit != 0, Modifier.fillMaxWidth().fillMaxHeight()) { settings.stops = settings.stops xor k.bit; settings.save() }
                 }
-            }
+            } else TogglePill(stringResource(Res.string.stop_decade), settings.stops and StopKind.Decade.bit != 0, Modifier.fillMaxWidth()) { settings.stops = settings.stops xor StopKind.Decade.bit; settings.save() }
             Lifecycle.window?.let { w ->
                 TogglePill(stringResource(Res.string.full_screen), w.fullScreen, Modifier.fillMaxWidth()) { w.fullScreen = it }
             }
@@ -1133,7 +1135,7 @@ private fun MoneyGraph(history: List<LongArray>, modifier: Modifier) {
 /** A company in the list, as the game thread counted it. */
 private class CompanyRow(
     val company: com.rm.interchange.sim.Company, val worth: Long, val vehicles: Int, val stations: Int, val home: com.rm.interchange.sim.Town?,
-    val style: Int, val takeover: Boolean, val forSale: Boolean, val takeoverPrice: Long, val salePrice: Long,
+    val rank: Int, val years: List<com.rm.interchange.sim.YearRow>, val style: Int, val takeover: Boolean, val forSale: Boolean, val takeoverPrice: Long, val salePrice: Long,
 )
 
 /** Best first, by what each is worth, those gone at the end. */
@@ -1144,10 +1146,12 @@ private fun companyRows(world: World): List<CompanyRow> = world.companies.map { 
         world.trains.count { it?.owner == co.id } + world.roadVehicles.count { it?.owner == co.id } +
             world.ships.count { it?.owner == co.id } + world.aircraft.count { it?.owner == co.id },
         world.stations.count { it != null && it.owner == co.id && !it.waypoint },
-        rival?.let { world.towns.getOrNull(it.home) }, rival?.style ?: 0,
+        rival?.let { world.towns.getOrNull(it.home) }, if (co.gone) 0 else world.rankOf(co.id), co.record.years.toList(), rival?.style ?: 0,
         world.canTakeOver(co), world.forSale(co), world.takeoverPrice(co), world.salePrice(co),
     )
 }.sortedWith(compareBy<CompanyRow> { it.company.gone }.thenByDescending { it.worth }.thenBy { it.company.id })
+
+private fun companyLines(rows: List<CompanyRow>) = rows.filter { !it.company.gone }.map { CompanyLine(it.company.id, it.company.name, it.years) }
 
 /** A copy of a list the game thread may add to, taken by index so that doesn't trip it. */
 internal fun <T> List<T>.steady(): List<T> = ArrayList<T>(size).also { out -> for (i in 0 until size) out.add(getOrNull(i) ?: break) }
@@ -1157,7 +1161,7 @@ internal fun <T> List<T>.steady(): List<T> = ArrayList<T>(size).also { out -> fo
  * to a rival's home town. The player's own company can be renamed at the top.
  */
 @Composable
-fun CompaniesWindow(runner: com.rm.interchange.server.GameThread, world: World, settings: Settings, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onInsignia: () -> Unit, onClose: () -> Unit) {
+fun CompaniesWindow(runner: com.rm.interchange.server.GameThread, world: World, settings: Settings, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onInsignia: () -> Unit, onMilestones: () -> Unit, onClose: () -> Unit) {
     val me = LocalCompany.current
     val stays = LocalFrame.current != null
     val c = LocalColors.current
@@ -1172,11 +1176,12 @@ fun CompaniesWindow(runner: com.rm.interchange.server.GameThread, world: World, 
             kotlinx.coroutines.delay(1_000)
         }
     }
-    if (stays) return CompanyTable(world, rows, settings, onGo, send, onInsignia, onClose)
+    if (stays) return CompanyTable(world, rows, settings, onGo, send, onInsignia, onMilestones, onClose)
     Window(stringResource(Res.string.companies), onClose, Glyph.Briefcase) {
         world.companies.getOrNull(me)?.takeIf { !it.gone }?.let { own -> RenameCompany(world, own, send) }
         val mine = world.companies.getOrNull(me)?.money ?: 0L
         val styles = stringArrayResource(Res.array.company_styles)
+        CompanyGraphs(companyLines(rows))
         for (row in rows) key(row.company.id) {
             val co = row.company
             val home = row.home
@@ -1192,7 +1197,7 @@ fun CompaniesWindow(runner: com.rm.interchange.server.GameThread, world: World, 
             }
             val tint = if (co.gone) null else com.rm.interchange.map.companyColour(co.id)
             PictureRow(
-                co.name,
+                if (co.gone) co.name else "${row.rank}. ${co.name}",
                 icon = { Badge(Glyph.Home, tint, co.insignia, 40.dp) },
                 line = line,
                 onClick = home?.let { t -> { onGo(t.x + 0.5f, t.y + 0.5f) } },
@@ -1211,7 +1216,10 @@ fun CompaniesWindow(runner: com.rm.interchange.server.GameThread, world: World, 
                     )
                     val own = co.id == me
                     if (own || forSale || takeover) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(KitSpace.Gap, Alignment.End)) {
-                        if (own) ActionButton(stringResource(Res.string.insignia), onClick = onInsignia)
+                        if (own) {
+                            ActionButton(stringResource(Res.string.milestones), onClick = onMilestones)
+                            ActionButton(stringResource(Res.string.insignia), onClick = onInsignia)
+                        }
                         if (forSale || takeover) {
                             var sure by remember(co.id) { mutableStateOf(false) }
                             // A takeover asks again before paying.
@@ -1233,7 +1241,7 @@ fun CompaniesWindow(runner: com.rm.interchange.server.GameThread, world: World, 
 
 /** The companies as a table on desktop, with what can be bought at the end of its line. */
 @Composable
-private fun CompanyTable(world: World, rows: List<CompanyRow>, settings: Settings, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onInsignia: () -> Unit, onClose: () -> Unit) {
+private fun CompanyTable(world: World, rows: List<CompanyRow>, settings: Settings, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onInsignia: () -> Unit, onMilestones: () -> Unit, onClose: () -> Unit) {
     val me = LocalCompany.current
     val c = LocalColors.current
     val mine = world.companies.getOrNull(me)?.money ?: 0L
@@ -1242,6 +1250,7 @@ private fun CompanyTable(world: World, rows: List<CompanyRow>, settings: Setting
     // The takeover asked for once, by company.
     var sure by remember { mutableIntStateOf(-1) }
     val columns = listOfNotNull<TableColumn<CompanyRow>>(
+        TableColumn("rank", stringResource(Res.string.rank), 44.dp, end = true, value = { r -> r.rank.takeIf { !r.company.gone } }) { if (!it.company.gone) Cell(it.rank.toString(), end = true) },
         TableColumn("name", stringResource(Res.string.column_name), 150.dp, 2f, value = { it.company.name.lowercase() }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Badge(Glyph.Home, if (it.company.gone) null else com.rm.interchange.map.companyColour(it.company.id), it.company.insignia, 24.dp)
@@ -1284,9 +1293,11 @@ private fun CompanyTable(world: World, rows: List<CompanyRow>, settings: Setting
             world.companies.getOrNull(me)?.takeIf { !it.gone }?.let { own ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f)) { RenameCompany(world, own, send) }
+                    ActionButton(stringResource(Res.string.milestones), onClick = onMilestones)
                     ActionButton(stringResource(Res.string.insignia), onClick = onInsignia)
                 }
             }
+            CompanyGraphs(companyLines(rows))
             DataTable(columns, rows, { it.company.id }, settings.sorts["Companies"] ?: TableSort("value", down = true), { settings.sortBy("Companies", it) }, enabled = { it.home != null }) { r ->
                 r.home?.let { onGo(it.x + 0.5f, it.y + 0.5f) }
             }
@@ -1332,6 +1343,7 @@ fun TownWindow(world: World, t: com.rm.interchange.sim.Town, network: WorldView?
     val levels = stringArrayResource(Res.array.approval_levels)
     val actions = stringArrayResource(Res.array.town_actions)
     Window(t.name, onClose, Glyph.Home) {
+        if (world.mayRenameTown(me, t)) RenameTile(com.rm.interchange.sim.Named.TOWN, t.id, t.name, world.towns.filter { it.id != t.id }.map { it.name }, send)
         Head(stringResource(Res.string.head_approval))
         for (co in world.companies.steady().filter { !it.gone }) {
             val name = if (co.id == me) stringResource(Res.string.your_company) else co.name

@@ -99,6 +99,7 @@ fun RoadVehicleCard(view: WorldView, roster: Roster, v: RoadVehicleView, year: I
             energy = v.energy,
         )
         // Someone else's shows what it is but none of the controls, and a wreck is cleared away by itself.
+        if (!v.wrecked) VehicleTools(view, com.rm.interchange.sim.Autorenew.ROAD, v.id, v.name, mine, send)
         if (!mine || v.wrecked) return@Card
         VehicleGroupControls(view, Command.CopyVehicle.ROAD, v.id, v.group, send) { order(Command.TrainOrder.GROUP, intArrayOf(it)) }
         if (v.inDepot && e.cargoes.size > 1) {

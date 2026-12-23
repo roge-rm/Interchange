@@ -109,6 +109,7 @@ fun TrainCard(
             ) + worthRows(t.value, t.nextService, mine) + linkRows(OverviewVehicle.TRAIN, t.id, t.orders, t.order),
             t.dieselSpeed, t.curveKmh, t.energy,
         )
+        if (!t.wrecked) VehicleTools(view, com.rm.interchange.sim.Autorenew.TRAIN, t.id, t.name, mine, send)
         // Someone else's shows what it is but none of the controls, and a wreck is cleared away by itself.
         if (!mine || t.wrecked) return@Card
         VehicleGroupControls(view, Command.CopyVehicle.TRAIN, t.id, t.group, send) { order(Command.TrainOrder.GROUP, intArrayOf(it)) }
@@ -284,6 +285,7 @@ fun StationCard(view: WorldView, roster: Roster, s: StationView, handling: Handl
     val lang = languageCode()
     val me = LocalCompany.current
     Card(stationName(view, s.id), onClose, modifier) {
+        if (s.owner == me) RenameTile(com.rm.interchange.sim.Named.STATION, s.id, s.name, view.stations.filter { it.id != s.id }.map { it.name }, send)
         if (s.platforms > 0) InfoRow(stringResource(Res.string.platform_tiles_label), s.platforms.toString(), Glyph.Station)
         serviceText(s.service)?.let {
             InfoRow(stringResource(Res.string.service_score), it, Glyph.Signal,

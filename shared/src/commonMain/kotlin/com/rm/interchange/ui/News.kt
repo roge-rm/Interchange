@@ -152,6 +152,8 @@ private fun goToNews(world: World, view: WorldView?, n: News, cards: GameCards) 
     if (n.kind in News.CONTRACT_OFFERED..News.CONTRACT_DONE) contractMapPlace(world, n.about)?.let { (x, y) -> cards.go(x, y) }
     if (n.kind == News.GOAL_MET || n.kind == News.GOAL_FAILED) goalPlace(world, n.about)?.let { (x, y) -> cards.go(x, y) }
     if (n.kind == News.WASHOUT || n.kind == News.FIRE || n.kind == News.AVALANCHE || n.kind == News.BIG_FIRE || n.kind == News.FLOOD) cards.go(n.about % world.width + 0.5f, n.about / world.width + 0.5f)
+    if (n.kind == News.MILESTONE) cards.windows.open(Win.Milestones)
+    if (n.kind == News.DECADE) cards.windows.open(DecadePane(n.about))
     if (News.isWarning(n.kind)) warnPlace(world, n.about)?.let { (x, y) -> cards.go(x, y) }
     if (n.kind == News.CRASH) world.crashFor(n.about)?.let { k -> cards.go(k.tile % world.width + 0.5f, k.tile / world.width + 0.5f) }
 }
@@ -171,6 +173,8 @@ internal fun newsCompany(world: World, n: News): com.rm.interchange.sim.Company?
 internal fun newsForMe(n: News, me: Int): Boolean = when (n.kind) {
     News.WARN_SNOW, News.WARN_ICE, News.WARN_STORM, News.WARN_COLD, News.WARN_FIRE, News.WARN_FLOOD, News.WARN_THAW -> Warning.company(n.about) == me
     News.COMPANY_STARTED -> n.about != me
+    News.MILESTONE -> n.about shr 8 == me
+    News.DECADE -> me >= 0
     else -> true
 }
 
@@ -178,6 +182,7 @@ internal fun newsForMe(n: News, me: Int): Boolean = when (n.kind) {
 @Composable
 internal fun newsText(world: World, n: News): String {
     val me = LocalCompany.current
+    if (n.kind == News.MILESTONE || n.kind == News.DECADE) return recordNews(n, me)
     if (n.kind == News.COMPANY_RESTARTED) return if (n.about == me) stringResource(Res.string.news_you_restart)
         else stringResource(Res.string.news_company_restart, world.companies.getOrNull(n.about)?.name ?: "")
     if (n.kind == News.COMPANY_STARTED) return if (n.about == me) "" else stringResource(Res.string.news_company_started, world.companies.getOrNull(n.about)?.name ?: "")

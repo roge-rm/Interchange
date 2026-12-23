@@ -972,7 +972,9 @@ private fun Root(settings: Settings) {
                     IndustriesWindow(w, settings, go, { runner?.request(it) }, close)
                 }
             }
-            Win.Companies -> runner?.let { r -> r.game?.world?.let { w -> CompaniesWindow(r, w, settings, go, { r.request(it) }, { windows.open(Win.Insignia) }, close) } }
+            Win.Companies -> runner?.let { r -> r.game?.world?.let { w -> CompaniesWindow(r, w, settings, go, { r.request(it) }, { windows.open(Win.Insignia) }, { windows.open(Win.Milestones) }, close) } }
+            Win.Milestones -> runner?.let { r -> r.game?.world?.let { w -> MilestonesWindow(r, w, { windows.open(DecadePane(it)) }, close) } }
+            is DecadePane -> runner?.let { r -> r.game?.world?.let { w -> CompositionLocalProvider(LocalSheets provides sheets) { DecadeWindow(r, w, pane.year, { windows.open(Win.Milestones) }, close) } } }
             Win.Insignia -> runner?.game?.world?.let { w ->
                 val own = w.companies.getOrNull(LocalCompany.current)?.takeIf { !it.gone }
                 if (own != null) InsigniaWindow(own, { runner?.request(it) }) { windows.back(pane, Win.Companies) }
@@ -1718,6 +1720,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             // A phone's full map covers this one.
             clockFrames = windows.desktop || !windows.isOpen(Win.Map),
             onRightClick = { cancelling[0]() },
+            follow = cards.follow,
             overlays = (if (settings.grid) MapOverlays.GRID else 0) or (if (settings.heights) MapOverlays.HEIGHTS else 0) or
                 (if (settings.snow) MapOverlays.SNOW else 0) or (if (settings.condition) MapOverlays.CONDITION else 0) or (if (settings.safeColours) MapOverlays.SAFE else 0),
             labels = { into ->
@@ -1785,6 +1788,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
             }.onSizeChanged { stripHeight = it.height }.onGloballyPositioned { stripBottom.value = it.boundsInParent().bottom },
         )
 
+        DecadePopup(runner, worldView.value, settings, windows)
         NewsChip(
             world, worldView.value, clock, cards, windows,
             Modifier.align(Alignment.TopCenter).padding(top = with(density) { stripHeight.toDp() } + gap).windowInsetsPadding(safe.only(WindowInsetsSides.Horizontal)).padding(horizontal = gap),
@@ -1942,6 +1946,7 @@ private fun GameScreen(runner: GameThread, world: World, sheets: Sheets, setting
                     moveCursor(c, to.x - c.x, to.y - c.y)
                 }
                 KeyAction.Tools -> if (me >= 0) runCatching { toolFocus.requestFocus() }.getOrElse { return false } else return false
+                KeyAction.Follow -> return cards.followCard()
                 KeyAction.TurnLeft -> view.askTurn(-1)
                 KeyAction.TurnRight -> view.askTurn(1)
                 KeyAction.Map -> windows.open(Win.Map)

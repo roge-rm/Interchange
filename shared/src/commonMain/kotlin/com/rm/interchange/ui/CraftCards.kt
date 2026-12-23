@@ -207,6 +207,7 @@ fun ShipCard(view: WorldView, roster: Roster, v: ShipView, year: Int, funds: Lon
             worthRows(v.value, v.nextService, mine) + linkRows(OverviewVehicle.SHIP, v.id, v.orders, v.order),
             energy = v.energy,
         )
+        VehicleTools(view, com.rm.interchange.sim.Autorenew.SHIP, v.id, v.name, mine, send)
         // Someone else's: what it is, but none of the controls.
         if (!mine) return@Card
         VehicleGroupControls(view, Command.CopyVehicle.SHIP, v.id, v.group, send) { order(Command.TrainOrder.GROUP, intArrayOf(it)) }
@@ -269,6 +270,7 @@ fun AircraftCard(view: WorldView, roster: Roster, v: AircraftView, year: Int, fu
             ) + worthRows(v.value, v.nextService, mine) + linkRows(OverviewVehicle.AIR, v.id, v.orders, v.order),
         )
         // Someone else's shows what it is but none of the controls, and a wreck is cleared away by itself.
+        if (!v.wrecked) VehicleTools(view, com.rm.interchange.sim.Autorenew.AIRCRAFT, v.id, v.name, mine, send)
         if (!mine || v.wrecked) return@Card
         VehicleGroupControls(view, Command.CopyVehicle.AIRCRAFT, v.id, v.group, send) { order(Command.TrainOrder.GROUP, intArrayOf(it)) }
         if (v.inDepot && e.cargoes.size > 1) {
