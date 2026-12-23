@@ -17,7 +17,9 @@ Dan
 
 ## Screenshots
 
-Screenshots from the Android version.
+A desktop window with a train and its station open, then the game on a phone.
+
+<img src="screenshots/desktop.jpg" width="100%" alt="Maplewood on desktop, with the cards of a train and of its station open over the map and the minimap in the corner">
 
 <table>
   <tr>
@@ -30,9 +32,10 @@ Screenshots from the Android version.
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="screenshots/early.jpg" width="100%" alt="A steam train with wooden coaches below Port Albert in 1861, horse wagons on Church Street and a flour mill by the line"></td>
-    <td align="center" width="33%"><img src="screenshots/junction.jpg" width="100%" alt="An ore train and a passenger train on the curved junction outside Maplewood in October"></td>
-    <td align="center" width="33%"><img src="screenshots/snow-station.jpg" width="100%" alt="A diesel passenger train leaving a snowed-in station on the Canadian Shield"></td>
+    <td align="center" width="25%"><img src="screenshots/early.jpg" width="100%" alt="A steam train with wooden coaches below Port Albert in 1861, horse wagons on Church Street and a flour mill by the line"></td>
+    <td align="center" width="25%"><img src="screenshots/junction.jpg" width="100%" alt="An ore train and a passenger train on the curved junction outside Maplewood in October"></td>
+    <td align="center" width="25%"><img src="screenshots/snow-station.jpg" width="100%" alt="A diesel passenger train leaving a snowed-in station on the Canadian Shield"></td>
+    <td align="center" width="25%"><img src="screenshots/night.jpg" width="100%" alt="Maplewood at night, with lit windows and trains with their headlights on at the station"></td>
   </tr>
 </table>
 
@@ -40,15 +43,19 @@ Screenshots from the Android version.
 
 ## What's in it
 
-Six regions: mixed, prairies, Canadian Shield, Rockies, Maritimes and the north. The weather comes from a real town in that region. Towns are named in English or French depending on where they are, and they grow. Snow piles up and drifts, trains get stuck in it, lakes freeze over, the ground heaves in the spring and track washes out. Later on it's warmer than in 1900. The map is drawn on the GPU, so it stays sharp while you pan, zoom and turn it, and the snow comes and goes with the season. Station buildings change through five eras.
+Six regions: mixed, prairies, Canadian Shield, Rockies, Maritimes and the north. The weather comes from a real town in that region. Towns are named in English or French depending on where they are, and they grow. Snow piles up and drifts, trains get stuck in it, lakes freeze over, the ground heaves in the spring and track washes out. Later on it's warmer than in 1900. The map is drawn on the GPU, so it stays sharp while you pan, zoom and turn it, and the snow comes and goes with the season. Night falls every few minutes, with lit windows, street lamps and headlights, or turn it off in Settings. Station buildings change through five eras.
 
 Trains have grades and grip, bridges and tunnels, wires, and snow plows for the drifts. They run on smooth curves and slow down for tight bends. Drag along a line to signal it, path signals and presignals, each kind shown by a coloured band on the mast, and turn on the overlay to see what track a train has claimed. Leave the signals out and trains run into each other, as in OpenTTD. You can turn crashes off. Engines and cars from the 1830s on, up to 300 km/h trains. Mix wagons, add locomotives and rearrange a train in its depot, with a cargo choice for each car.
 
-Roads from dirt tracks to highways, one-way roads, trams, buses and trucks. Horse-drawn wagons and coaches early on, winter tires, sand, salt and plows later. Level crossings flash and drop their gates when a train's coming. Don't let traffic queue across them. Canals and locks, ferries, hovercraft, lakers and icebreakers, strips, seaplane bases and airports, and bush planes on floats and skis with the seasons. Aircraft taxi between the runway, stands and hangars, and land into the wind.
+Roads from dirt tracks to highways, one-way roads, trams, buses and trucks. Horse-drawn wagons and coaches early on, winter tires, sand, salt and plows later. Roads can go over water, rail and other roads on bridges, or through hills in tunnels. Level crossings flash and drop their gates when a train's coming. Don't let traffic queue across them. Canals and locks, ferries, hovercraft, lakers and icebreakers, strips, seaplane bases and airports, and bush planes on floats and skis with the seasons. Aircraft taxi between the runway, stands and hangars, and land into the wind.
 
-Logging camps, farms, mines, mills, oil sands and ports. Loans, subsidies, company value and a league table. Copy, refit and replace vehicles, put them in groups, and let autorenew replace them as they get old. Up to 7 computer companies run buses, trucks and railways. They open routes, give them up, and go under when they can't pay their way. Buy one outright, or pick up one that's in trouble. Name your company and give it an insignia, one of 24 or one you draw, in your company's colour. At the town hall you can advertise, fund new buildings, put up a statue, do road works or buy exclusive rights.
+Logging camps, farms, mines, mills, oil sands and ports. Loans, subsidies, company value and a league table. Copy, refit and replace vehicles, put them in groups, and let autorenew replace them as they get old. Up to 7 computer companies run buses, trucks and railways. Each has an owner who remembers how you've treated them and races you for contracts. They open routes, give them up, and go under when they can't pay their way. Buy one outright, or pick up one that's in trouble. Name your company and give it an insignia, one of 24 or one you draw, in your company's colour. At the town hall you can advertise, fund new buildings, put up a statue, do road works or buy exclusive rights.
 
-Goals to grow towns, carry cargo and build the company up. The campaign runs from 1836 to 2072, and there's a scenario editor for your own. The chronicle keeps the news, and you can read back through it. Slow the days down, up to 16 times, so vehicles get more done in a year. Vehicles, buildings and industries come from packs, and you can make your own. The spec is in [packs/SPEC.md](packs/SPEC.md), with a template in [packs/template](packs/template).
+Goals to grow towns, carry cargo and build the company up. The campaign runs from 1836 to 2072, and there's a scenario editor for your own. The chronicle keeps the news, and you can read back through it. Slow the days down, up to 16 times, so vehicles get more done in a year. Follow a vehicle around the map, look back over its history, and rename vehicles, stations and towns. **Needs attention** lists what's losing money, stuck or waiting, with the likely cause.
+
+On a computer you can keep several windows open over the map, sort your vehicles in a table, change the keys and run a game alone at up to 32x.
+
+Vehicles, buildings and industries come from packs, and you can make your own. The spec is in [packs/SPEC.md](packs/SPEC.md), with a template in [packs/template](packs/template).
 
 ---
 
@@ -75,7 +82,7 @@ Android and desktop players on your network find it by themselves. In the browse
 
 ## Installing
 
-Download Interchange 0.17.0 from [GitHub releases](https://github.com/roge-rm/Interchange/releases/latest).
+Download Interchange 0.18.0 from [GitHub releases](https://github.com/roge-rm/Interchange/releases/latest).
 
 - **Android** needs Android 8.1 or newer and OpenGL ES 3.0. Download the signed APK or add [my F-Droid repo](https://hunke.ws/fdroid/repo).
 - **Linux** needs OpenGL 4.2. Install the Debian package or make the AppImage executable and open it. Both are built for x86-64 and ARM64. The Debian package is also in [my apt repo](https://hunke.ws/apt/).
