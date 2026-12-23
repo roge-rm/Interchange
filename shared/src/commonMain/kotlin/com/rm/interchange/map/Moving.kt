@@ -354,7 +354,8 @@ internal fun DrawScope.drawMoving(world: World, view: View, sheets: Sheets, movi
             // Up to a tile a tick (faster than anything flies) is a move, not a jump, for turning.
             jumped = far >= gap * gap
             // Only glide over a short way; a train that's jumped (out of a depot, turned round) just shows where it is.
-            if (far < 1f) {
+            // Several ticks a view, it'd cut across the curves in between, so it's shown only where it's been.
+            if (far < 1f && gap <= GLIDE_TICKS) {
                 x = bx + (x - bx) * moving.between
                 y = by + (y - by) * moving.between
                 // The angle the short way round, in eighths.
@@ -1199,6 +1200,9 @@ private const val ON_DECK = 0.9f
 
 /** How far in front of its tile's middle an engine house is drawn, in view depth: past anything on the tile, short of the tile in front. */
 private const val DEPOT_DEPTH = 0.95f
+
+/** The most ticks between two views that vehicles are drawn gliding between them. */
+private const val GLIDE_TICKS = 8f
 
 private fun DrawScope.add(items: ArrayList<FloatArray>, world: World, view: View, x: Float, y: Float, cell: Float, reach: Float = 0f, model: Int = -1, deck: Float = -1f, shadow: Boolean = false, wreck: Boolean = false): FloatArray? {
     val vx = view.toViewX(x, y)

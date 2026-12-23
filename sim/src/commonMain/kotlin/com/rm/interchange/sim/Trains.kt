@@ -981,9 +981,10 @@ private fun World.gonePast(t: Train): Boolean {
 
 /**
  * The first train on [t]'s path ahead that holds it up, if it's coming the other way: on, or holding, a piece
- * there that meets [t]'s and heading out through the edge [t] comes in at. Null if the first is going the same way.
+ * there that meets [t]'s and heading out through the edge [t] comes in at. Null if the first is going the same way,
+ * unless [eitherWay].
  */
-private fun World.firstInWay(t: Train): Train? {
+internal fun World.firstInWay(t: Train, eitherWay: Boolean = false): Train? {
     var cur = t.steps.last()
     var at = t.routeAt
     // The other trains on each tile, by tile key in order of id, made when first needed.
@@ -1013,7 +1014,7 @@ private fun World.firstInWay(t: Train): Train? {
                 break
             }
         }
-        if (holder != null) return if (toward(holder, tile, level, stepEntry(next))) holder else null
+        if (holder != null) return if (eitherWay || toward(holder, tile, level, stepEntry(next))) holder else null
         cur = next
         at++
     }

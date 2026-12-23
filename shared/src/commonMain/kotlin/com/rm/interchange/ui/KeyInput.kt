@@ -392,9 +392,10 @@ private fun actionTitle(action: KeyAction): String =
  */
 @Composable
 fun KeyList(pad: Boolean = false) {
+    val desktop = desktopUi()
     for ((title, actions) in KeyAction.entries.groupBy { it.title }) {
         if (!pad && actions.first() == KeyAction.FullScreen && Lifecycle.window == null) continue
-        val keys = actions.flatMap { KeyMap.keysOf(it) }.filter { KeyMap.isPad(it) == pad }.map { keyLabel(it) }.distinct()
+        val keys = actions.filter { desktop || !it.desktop }.flatMap { KeyMap.keysOf(it) }.filter { KeyMap.isPad(it) == pad }.map { keyLabel(it) }.distinct()
         if (keys.isEmpty()) continue
         InfoRow(stringResource(title), keys.joinToString("  "))
     }

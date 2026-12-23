@@ -22,3 +22,6 @@ internal actual fun gameNanos() = System.nanoTime()
 internal actual suspend fun waitForFrame(nanos: Long) {
     if (nanos > 0) Thread.sleep(nanos / 1_000_000, (nanos % 1_000_000).toInt())
 }
+
+// Most of a frame: the rest is for publishing.
+internal actual val frameBudgetNanos = 28_000_000L

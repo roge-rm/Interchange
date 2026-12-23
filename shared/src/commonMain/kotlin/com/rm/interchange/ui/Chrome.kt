@@ -87,10 +87,9 @@ fun SquareButton(
 @Composable
 fun StatusStrip(
     onMenu: () -> Unit,
-    paused: Boolean,
-    onPause: () -> Unit,
-    speed: Int,
-    onSpeed: () -> Unit,
+    clock: GameClock,
+    /** Runs until something happens, or stops doing so. */
+    onUntil: () -> Unit,
     overlaysOn: Boolean,
     onOverlays: () -> Unit,
     date: String,
@@ -113,6 +112,9 @@ fun StatusStrip(
     /** Opens the chat, in multiplayer only; lit when there's something not read. */
     onChat: (() -> Unit)? = null,
     chatUnread: Boolean = false,
+    /** How many things need attention, for its button; null for no button, as on a phone. */
+    attention: Int? = null,
+    onAttention: () -> Unit = {},
 ) {
     val c = LocalColors.current
     val preferredSide = if (compact) 36.dp else 40.dp
@@ -120,20 +122,25 @@ fun StatusStrip(
     val width = with(LocalDensity.current) {
         LocalWindowInfo.current.containerSize.width.toDp() - cameras.sumOf { (it.endInclusive - it.start).toDouble() }.toFloat().toDp()
     } - 32.dp
-    val buttons = (if (timeControls) 4 else 2) + (if (onChat != null) 1 else 0) + 3
+    val buttons = (if (timeControls) (if (clock.fast) 5 else 4) else 2) + (if (onChat != null) 1 else 0) + (if (attention != null) 1 else 0) + 3
     val side = if (twoLines) minOf(preferredSide, ((width - gap * (buttons - 1)) / buttons).coerceAtLeast(28.dp)) else preferredSide
     val textSize = if (compact) 13.sp else 15.sp
     val time = @Composable {
         SquareButton(Glyph.Menu, stringResource(Res.string.menu), side, keys = arrayOf(KeyAction.Close), onClick = onMenu)
         if (timeControls) {
-            SquareButton(if (paused) Glyph.Play else Glyph.Pause, stringResource(if (paused) Res.string.play else Res.string.pause), side, selected = paused, keys = arrayOf(KeyAction.Pause), onClick = onPause)
+            SquareButton(if (clock.paused) Glyph.Play else Glyph.Pause, stringResource(if (clock.paused) Res.string.play else Res.string.pause), side, selected = clock.paused, keys = arrayOf(KeyAction.Pause), onClick = clock::togglePause)
             Box(contentAlignment = Alignment.BottomEnd) {
-                SquareButton(Glyph.Speed, stringResource(Res.string.speed), side, keys = arrayOf(KeyAction.Speed1, KeyAction.Speed2, KeyAction.Speed3, KeyAction.Speed4), onClick = onSpeed)
-                Text("${SPEEDS[speed]}×", color = c.textDim, fontSize = 9.sp, modifier = Modifier.padding(end = 3.dp))
+                SquareButton(Glyph.Speed, stringResource(Res.string.speed), side, keys = SPEED_KEYS.copyOf(if (clock.fast) SPEEDS.size else USUAL_SPEEDS).requireNoNulls(), onClick = clock::next)
+                Text("${clock.reached}×", color = if (clock.reached < SPEEDS[clock.speed]) c.warn else c.textDim, fontSize = 9.sp, modifier = Modifier.padding(end = 3.dp))
             }
+            if (clock.fast) SquareButton(Glyph.RunUntil, stringResource(Res.string.run_until), side, selected = clock.until, keys = arrayOf(KeyAction.RunUntil), onClick = onUntil)
         }
         SquareButton(Glyph.Layers, stringResource(Res.string.overlays), side, selected = overlaysOn, keys = arrayOf(KeyAction.Overlays), onClick = onOverlays)
         onChat?.let { SquareButton(Glyph.Chat, stringResource(Res.string.chat), side, selected = chatUnread, onClick = it) }
+        if (attention != null) Box(contentAlignment = Alignment.BottomEnd) {
+            SquareButton(Glyph.Alert, stringResource(Res.string.attention), side, keys = arrayOf(KeyAction.Attention), onClick = onAttention)
+            if (attention > 0) Text(if (attention > 99) "99+" else "$attention", color = c.warn, fontSize = 9.sp, modifier = Modifier.padding(end = 3.dp))
+        }
     }
     val readings = @Composable {
         Text(date, color = c.text, fontSize = textSize, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -222,8 +229,7 @@ private fun ClearOf(
     }
 }
 
-/** How many ticks run for each one at normal speed. */
-val SPEEDS = intArrayOf(1, 2, 4, 8)
+private val SPEED_KEYS = arrayOf(KeyAction.Speed1, KeyAction.Speed2, KeyAction.Speed3, KeyAction.Speed4, KeyAction.Speed5, KeyAction.Speed6)
 
 /** The tool buttons, in a row along the bottom or a column down the side, with Remove after the groups. The row shares out the width. */
 @Composable

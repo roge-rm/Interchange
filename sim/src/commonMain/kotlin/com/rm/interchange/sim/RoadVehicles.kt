@@ -227,7 +227,7 @@ fun World.roadWays(tile: Int, entry: Int, tram: Boolean = false): IntArray {
 }
 
 /** The tile across [edge] of [tile], or -1 off the map. */
-private fun World.roadAcross(tile: Int, edge: Int): Int {
+internal fun World.roadAcross(tile: Int, edge: Int): Int {
     val x = tile % width + Track.dx(edge)
     val y = tile / width + Track.dy(edge)
     return if (inside(x, y)) index(x, y) else -1

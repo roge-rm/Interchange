@@ -22,7 +22,7 @@ sealed interface Pane {
 
 /** The windows there's one of each of. */
 enum class Win(override val modal: Boolean = false) : Pane {
-    Menu(true), Load(true), Settings(true), Packs(true), Overlays, Map, Finances, Vehicles, Services, Upgrades, Industries, Contracts,
+    Menu(true), Load(true), Settings(true), Packs(true), Overlays, Map, Finances, Vehicles, Attention, Services, Upgrades, Industries, Contracts,
     Values, Companies, Insignia, Subsidies, Goals, Chronicle, Multiplayer(true), Players(true), Chat, Scenarios(true), Campaign(true),
     Scenario(true), SaveScenario(true), SaveName(true), Intro(true), Outcome(true);
 

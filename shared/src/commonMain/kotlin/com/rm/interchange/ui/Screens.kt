@@ -91,6 +91,7 @@ import com.rm.interchange.sim.Pack
 import com.rm.interchange.sim.Packs
 import com.rm.interchange.sim.Region
 import com.rm.interchange.sim.Roster
+import com.rm.interchange.sim.StopKind
 import com.rm.interchange.sim.World
 import com.rm.interchange.sim.price
 import kotlinx.coroutines.Dispatchers
@@ -697,6 +698,12 @@ private fun SettingsPage(section: SettingsSection, settings: Settings) {
             Head(stringResource(Res.string.autosave_every))
             val levels = stringArrayResource(Res.array.autosave_levels)
             FillChips(Settings.AUTOSAVE_DAYS.indices.toList(), settings.autosave, { levels.getOrElse(it) { "$it" } }) { settings.autosave = it; settings.save() }
+            if (desktopUi()) {
+                Head(stringResource(Res.string.run_until_head))
+                Grid(StopKind.entries, 3) { k ->
+                    TogglePill(stopTitle(k), settings.stops and k.bit != 0, Modifier.fillMaxWidth().fillMaxHeight()) { settings.stops = settings.stops xor k.bit; settings.save() }
+                }
+            }
             Lifecycle.window?.let { w ->
                 TogglePill(stringResource(Res.string.full_screen), w.fullScreen, Modifier.fillMaxWidth()) { w.fullScreen = it }
             }
@@ -772,7 +779,7 @@ internal class MenuEntry(val text: String, val glyph: Glyph, val primary: Boolea
  * isn't saved here. A scenario tried from the editor has only the way back to it, and the title screen asks once more.
  */
 @Composable
-fun MenuWindow(saved: Boolean, canSave: Boolean, onEditor: (() -> Unit)?, onSave: () -> Unit, onLoad: () -> Unit, onNew: () -> Unit, onPlayers: (() -> Unit)?, onSettings: () -> Unit, onMap: () -> Unit, onFinances: () -> Unit, onVehicles: () -> Unit, onIndustries: () -> Unit, onCompanies: () -> Unit, onSubsidies: () -> Unit, onGoals: () -> Unit, onContracts: (() -> Unit)?, onChronicle: () -> Unit, onTitle: () -> Unit, onQuit: (() -> Unit)?, onClose: () -> Unit) {
+fun MenuWindow(saved: Boolean, canSave: Boolean, onEditor: (() -> Unit)?, onSave: () -> Unit, onLoad: () -> Unit, onNew: () -> Unit, onPlayers: (() -> Unit)?, onSettings: () -> Unit, onMap: () -> Unit, onFinances: () -> Unit, onVehicles: () -> Unit, attention: Int, onAttention: () -> Unit, onIndustries: () -> Unit, onCompanies: () -> Unit, onSubsidies: () -> Unit, onGoals: () -> Unit, onContracts: (() -> Unit)?, onChronicle: () -> Unit, onTitle: () -> Unit, onQuit: (() -> Unit)?, onClose: () -> Unit) {
     val trying = onEditor != null
     var leaving by remember { mutableStateOf(false) }
     val game = listOfNotNull(
@@ -791,6 +798,7 @@ fun MenuWindow(saved: Boolean, canSave: Boolean, onEditor: (() -> Unit)?, onSave
         MenuEntry(stringResource(Res.string.overview_map), Glyph.Map, onClick = onMap),
         MenuEntry(stringResource(Res.string.finances), Glyph.Graph, onClick = onFinances),
         MenuEntry(stringResource(Res.string.vehicles), Glyph.Train, onClick = onVehicles),
+        MenuEntry(if (attention > 0) stringResource(Res.string.attention_n, attention) else stringResource(Res.string.attention), Glyph.Alert, onClick = onAttention),
         MenuEntry(stringResource(Res.string.industries), Glyph.Factory, onClick = onIndustries),
         MenuEntry(stringResource(Res.string.companies), Glyph.Briefcase, onClick = onCompanies),
         MenuEntry(stringResource(Res.string.subsidies), Glyph.Money, onClick = onSubsidies),

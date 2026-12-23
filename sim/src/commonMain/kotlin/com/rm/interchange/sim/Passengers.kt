@@ -544,7 +544,7 @@ const val RESORT_HEIGHT = 12
 const val RESORT_REACH = 4
 
 /** The station of [t]'s stop before the order it's on, past depot orders and stations it runs through, or -1. */
-private fun World.stopBefore(t: Carrier): Int {
+internal fun World.stopBefore(t: Carrier): Int {
     val n = t.orders.size
     for (k in 1..n) t.orders[(t.order - k).mod(n)].let { if (isStop(it)) return Order.station(it) }
     return -1

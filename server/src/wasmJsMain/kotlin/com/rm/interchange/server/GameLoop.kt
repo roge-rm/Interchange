@@ -25,3 +25,6 @@ internal actual suspend fun waitForFrame(nanos: Long) {
     // Give the browser a turn for drawing, input and networking even when a frame ran long.
     delay((nanos / 1_000_000).coerceAtLeast(1))
 }
+
+// The screen is drawn on the same thread, so it's given the bigger half.
+internal actual val frameBudgetNanos = 14_000_000L

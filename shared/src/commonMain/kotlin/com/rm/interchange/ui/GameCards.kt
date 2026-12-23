@@ -43,6 +43,7 @@ class GameCards internal constructor(
     /** Puts the tools away, for picking a vehicle to copy. */
     var inspect: () -> Unit = {}
     var listHeight by mutableStateOf(320.dp)
+    val attention = AttentionFeed()
     /** The game for the cards on desktop, a few times a second. */
     var feed by mutableStateOf<CardFeed?>(null)
         private set
@@ -84,6 +85,12 @@ class GameCards internal constructor(
             },
             at,
         )
+    }
+
+    /** Goes to station [id] and opens its card. */
+    fun showStation(id: Int) {
+        val s = runner.view?.stations?.firstOrNull { it.id == id } ?: return
+        open(Selection.Station(id), go(s.x, s.y))
     }
 
     /** Starts copying vehicles of [kind] into depot [depot], or stops. */

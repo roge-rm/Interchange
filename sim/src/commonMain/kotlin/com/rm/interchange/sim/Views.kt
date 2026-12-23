@@ -584,13 +584,11 @@ fun World.view(company: Int = 0, withReserved: Boolean = false, withNetwork: Boo
     fun atDepot(id: Int) = atTile(depots.getOrNull(id)?.tile ?: -1)
     // Lost: no way found lately, or stood still with no route for a while, as at a dead end, where it plans again every
     // tick. A train turning round or just off from a station or depot has no route for a tick, so isn't counted.
-    fun stood(t: Train) = t.running && !t.inDepot && t.speed == 0 && t.route == null && t.target != -2 && t.waiting == 0 &&
-        t.aside < 0 && !t.held && t.brokenFor == 0 && t.wreckedFor == 0 && !t.snowbound
     // Views can be many ticks apart, so a train seen stood twice also has to be on the same step both times.
-    stoodSince.keys.retainAll(trains.filter { it != null && stood(it) }.map { it!!.id }.toSet())
+    stoodSince.keys.retainAll(trains.filter { it != null && stoodNoWay(it) }.map { it!!.id }.toSet())
     fun lost(t: Train): Boolean {
         if (t.running && !t.inDepot && t.lostUntil > tick) return true
-        if (!stood(t)) return false
+        if (!stoodNoWay(t)) return false
         val at = t.steps.lastOrNull() ?: -1
         val seen = stoodSince[t.id]
         if (seen == null || seen.second != at) { stoodSince[t.id] = tick to at; return false }

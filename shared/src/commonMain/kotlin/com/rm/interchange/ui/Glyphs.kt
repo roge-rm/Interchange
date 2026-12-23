@@ -18,7 +18,7 @@ enum class Glyph {
     Signal, Station, Depot, Bridge, Tunnel,
     RoadStop, Canal, Dock, Lock, Airport,
     Raise, Lower, Level, Tree, Clear,
-    Pause, Play, Speed, TurnLeft, TurnRight, ViewLeft, ViewRight, Remove, Lift, Menu,
+    Pause, Play, Speed, RunUntil, TurnLeft, TurnRight, ViewLeft, ViewRight, Remove, Lift, Menu,
     Save, Folder, Plus, Minus, Gear, Home, Package, Layers, Grid, Heights, Renew, Replace, Back, Waypoint, Wires, Shed, Fence, OneWay, Dome,
     TrackAuto, PieceX, PieceY, PieceN, PieceE, PieceS, PieceW,
     Chat, People, Flag, Tick, Up, Down,
@@ -130,6 +130,7 @@ private class GlyphPen(val scope: DrawScope, val u: Float, val dx: Float, val dy
             Glyph.Pause -> { line(9f, 6f, 9f, 18f, 3f); line(15f, 6f, 15f, 18f, 3f) }
             Glyph.Play -> shape(true, 8f, 5f, 19f, 12f, 8f, 19f)
             Glyph.Speed -> { shape(true, 4f, 6f, 11f, 12f, 4f, 18f); shape(true, 12f, 6f, 19f, 12f, 12f, 18f) }
+            Glyph.RunUntil -> { shape(true, 5f, 6f, 14f, 12f, 5f, 18f); line(17.5f, 6f, 17.5f, 18f, 3f) }
             Glyph.TurnLeft -> { arc(12f, 13f, 7f, 200f, 250f); open(3f, 7f, 5f, 11f, 9f, 9f) }
             Glyph.TurnRight -> { arc(12f, 13f, 7f, 90f, 250f); open(21f, 7f, 19f, 11f, 15f, 9f) }
             // Turning the view: a block with an arrow the way its front goes.

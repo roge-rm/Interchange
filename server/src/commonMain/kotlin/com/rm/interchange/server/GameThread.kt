@@ -2,6 +2,8 @@ package com.rm.interchange.server
 
 import com.rm.interchange.sim.Command
 import com.rm.interchange.sim.Save
+import com.rm.interchange.sim.Stopped
+import com.rm.interchange.sim.Watch
 import com.rm.interchange.sim.World
 import com.rm.interchange.sim.WorldView
 import com.rm.interchange.sim.view
@@ -17,6 +19,11 @@ import kotlinx.coroutines.channels.Channel
  * The world is made on the game thread too, by [make], so making a big map
  * doesn't hold up the screen; [game] is null until it's ready.
  *
+ * Alone, a frame stops running ticks when its share of the time is up, so a
+ * machine that can't reach [speed] still takes commands and publishes about
+ * as often as ever; [speedShown] is what it's managing. Hosting, every frame
+ * runs whole, at [HOST_SPEED] at most.
+ *
  * Following a server, with [remote], frames run as the server sends them,
  * and [paused] and [speed] are the server's to set.
  *
@@ -30,6 +37,28 @@ class GameThread(private val make: () -> World, val remote: Remote? = null) {
     @Volatile var paused = false
     /** Ticks run for each one at normal speed. */
     @Volatile var speed = 1
+    /** The speed to show: [speed], or what the machine manages when that's well short of it. */
+    @Volatile var speedShown = 1
+        private set
+    /** Ticks a second it's managing, measured each second; 0 while paused. */
+    @Volatile var ticksPerSecond = 0
+        private set
+    private val meter = SpeedMeter()
+
+    /** What stops the clock, playing alone: looked at after each tick, it pauses the game and goes into [stopped]. */
+    @Volatile private var watch: Watch? = null
+    /** What last stopped the clock, till it's set going again. */
+    @Volatile var stopped: Stopped? = null
+        private set
+
+    /** Sets it running until news of [kinds] (bits of [com.rm.interchange.sim.StopKind]) comes for [company], or with 0, lets it run on. */
+    fun runUntil(kinds: Int) = readOnGameThread { g ->
+        watch = if (kinds == 0 || g.broadcast != null || remote != null) null else Watch(g.world, company, kinds)
+        if (watch != null) paused = false
+    }
+
+    /** Whether it's running until something happens. */
+    val watching get() = watch != null
 
     /** What the screen shows, published after each tick. */
     @Volatile var tick = 0L
@@ -135,9 +164,10 @@ class GameThread(private val make: () -> World, val remote: Remote? = null) {
                 // Well behind, as on joining, it runs many frames each time round to catch up.
                 g.catchUp(if (g.behind > 4) CATCH_UP_TICKS else FOLLOW_TICKS)
             } else {
-                g.frame(if (paused) 0 else speed)
+                runAlone(g)
             }
-            val every = autosaveDays
+            // Further apart at the desktop's fast speeds, or the few kept would all be from the last seconds.
+            val every = if (remote == null) autosaveDays * (speed / HOST_SPEED).coerceAtLeast(1) else autosaveDays
             if (every > 0 && g.world.day - lastAutosaveDay >= every) {
                 lastAutosaveDay = g.world.day
                 onAutosave?.invoke(Save.write(g.world))
@@ -151,6 +181,33 @@ class GameThread(private val make: () -> World, val remote: Remote? = null) {
             }
             waitForFrame(wait)
         }
+    }
+
+    /** Runs a frame playing alone or hosting. */
+    private fun runAlone(g: Game) {
+        val asked = speed
+        if (paused || g.broadcast != null) {
+            if (g.broadcast != null) watch = null
+            val ticks = if (paused) 0 else minOf(asked, HOST_SPEED)
+            g.frame(ticks)
+            meter.frame(ticks, minOf(asked, HOST_SPEED), gameNanos())
+        } else {
+            stopped = null
+            val until = gameNanos() + frameBudgetNanos
+            val w = watch
+            val ran = g.frameUntil(asked) {
+                val s = w?.check()
+                if (s != null) {
+                    stopped = s
+                    watch = null
+                    paused = true
+                }
+                s != null || gameNanos() >= until
+            }
+            meter.frame(ran, asked, gameNanos())
+        }
+        speedShown = meter.shown
+        ticksPerSecond = meter.perSecond
     }
 
     /** What the last [publish] was made from, to tell whether a frame where nothing ran needs another. */
@@ -211,5 +268,7 @@ class GameThread(private val make: () -> World, val remote: Remote? = null) {
         /** The most ticks a follower runs each time round when it isn't behind. */
         const val FOLLOW_TICKS = 64
         const val CATCH_UP_TICKS = 1024
+        /** The fastest a game others are in runs, so every player's machine can keep up. */
+        const val HOST_SPEED = 8
     }
 }

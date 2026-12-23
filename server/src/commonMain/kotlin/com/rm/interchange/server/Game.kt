@@ -71,6 +71,22 @@ class Game(world: World) {
         }
     }
 
+    /**
+     * Alone: runs the next frame, its commands then up to [most] ticks, at least one, until [stop] says to after one.
+     * Returns how many ran.
+     */
+    fun frameUntil(most: Int, stop: () -> Boolean): Int {
+        runCommands()
+        var ran = 0
+        while (ran < most) {
+            world.step()
+            ran++
+            if (stop()) break
+        }
+        frameRan(ran)
+        return ran
+    }
+
     /** What a player joining now needs: the world as of the start of the next frame, and the commands set to come. */
     fun joining(): Pair<ByteArray, List<Message.Scheduled>> = Save.write(world) to pending.toList()
 
@@ -135,8 +151,16 @@ class Game(world: World) {
     }
 
     private fun runFrame(ticks: Int) {
-        while (pending.isNotEmpty() && pending.first().frame <= frame) run(pending.removeFirst().command)
+        runCommands()
         repeat(ticks) { world.step() }
+        frameRan(ticks)
+    }
+
+    private fun runCommands() {
+        while (pending.isNotEmpty() && pending.first().frame <= frame) run(pending.removeFirst().command)
+    }
+
+    private fun frameRan(ticks: Int) {
         changes += ticks
         frame++
         afterFrame?.invoke(this)

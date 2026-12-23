@@ -8,14 +8,17 @@ import org.jetbrains.compose.resources.StringResource
 
 /**
  * What a key does. Actions with the same [title] share a row in the key list. [group] is the tool group a key picks;
- * [held] actions keep going while the key's down.
+ * [held] actions keep going while the key's down, and [desktop] ones are only there on desktop.
  */
-enum class KeyAction(val title: StringResource, val group: ToolGroup? = null, val held: Boolean = false, val speed: Int = -1) {
+enum class KeyAction(val title: StringResource, val group: ToolGroup? = null, val held: Boolean = false, val speed: Int = -1, val desktop: Boolean = false) {
     Pause(Res.string.key_pause),
     Speed1(Res.string.speed, speed = 0),
     Speed2(Res.string.speed, speed = 1),
     Speed3(Res.string.speed, speed = 2),
     Speed4(Res.string.speed, speed = 3),
+    Speed5(Res.string.speed, speed = 4, desktop = true),
+    Speed6(Res.string.speed, speed = 5, desktop = true),
+    RunUntil(Res.string.run_until, desktop = true),
     Close(Res.string.key_close),
     ZoomIn(Res.string.map_zoom_in),
     ZoomOut(Res.string.map_zoom_out),
@@ -32,6 +35,7 @@ enum class KeyAction(val title: StringResource, val group: ToolGroup? = null, va
     Vehicles(Res.string.vehicles),
     Industries(Res.string.industries),
     Companies(Res.string.companies),
+    Attention(Res.string.attention),
     Save(Res.string.save),
     FullScreen(Res.string.full_screen),
     Inspect(Res.string.group_inspect, ToolGroup.Inspect),
@@ -71,13 +75,14 @@ object KeyMap {
     val DEFAULT: List<Pair<String, KeyAction>> = listOf(
         "space" to KeyAction.Pause,
         "1" to KeyAction.Speed1, "2" to KeyAction.Speed2, "3" to KeyAction.Speed3, "4" to KeyAction.Speed4,
+        "5" to KeyAction.Speed5, "6" to KeyAction.Speed6, "g" to KeyAction.RunUntil,
         "esc" to KeyAction.Close,
         "plus" to KeyAction.ZoomIn, "equals" to KeyAction.ZoomIn, "minus" to KeyAction.ZoomOut,
         "q" to KeyAction.TurnLeft, "e" to KeyAction.TurnRight,
         "w" to KeyAction.PanUp, "s" to KeyAction.PanDown, "a" to KeyAction.PanLeft, "d" to KeyAction.PanRight,
         "up" to KeyAction.PanUp, "down" to KeyAction.PanDown, "left" to KeyAction.PanLeft, "right" to KeyAction.PanRight,
         "m" to KeyAction.Map, "f" to KeyAction.Finances, "v" to KeyAction.Overlays, "k" to KeyAction.Minimap,
-        "h" to KeyAction.Vehicles, "u" to KeyAction.Industries, "c" to KeyAction.Companies,
+        "h" to KeyAction.Vehicles, "u" to KeyAction.Industries, "c" to KeyAction.Companies, "j" to KeyAction.Attention,
         "ctrl+s" to KeyAction.Save, "f11" to KeyAction.FullScreen,
         "i" to KeyAction.Inspect, "r" to KeyAction.Rail, "o" to KeyAction.Road, "b" to KeyAction.Water,
         "p" to KeyAction.Air, "l" to KeyAction.Land, "t" to KeyAction.Towns, "n" to KeyAction.Industry,

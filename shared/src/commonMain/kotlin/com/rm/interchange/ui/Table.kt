@@ -179,12 +179,12 @@ fun <T : Any> DataTable(
     }
 }
 
-/** Words or a figure in a table's row, on one line, with all of it in a [tip] under the mouse if it's cut short. */
+/** Words or a figure in a table's row, on one line or up to [lines], with all of it in a [tip] under the mouse if it's cut short. */
 @Composable
-fun Cell(text: String, colour: Color = LocalColors.current.text, end: Boolean = false, tip: Boolean = false) {
+fun Cell(text: String, colour: Color = LocalColors.current.text, end: Boolean = false, tip: Boolean = false, lines: Int = 1) {
     var cut by remember { mutableStateOf(false) }
     Text(
-        text, if (tip && cut) Modifier.tooltip(text) else Modifier, color = colour, style = KitType.Cell, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        text, if (tip && cut) Modifier.tooltip(text) else Modifier, color = colour, style = KitType.Cell, maxLines = lines, overflow = TextOverflow.Ellipsis,
         textAlign = if (end) TextAlign.End else null, onTextLayout = if (tip) { r -> cut = r.hasVisualOverflow } else null,
     )
 }
