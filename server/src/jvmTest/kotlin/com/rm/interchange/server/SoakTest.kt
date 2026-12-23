@@ -209,7 +209,7 @@ private class Control(val socket: File) {
 }
 
 /** What a player's commands came to: ones that took, ones that didn't, and ones sent to fail and whether they did. */
-private class Stats {
+internal class Stats {
     val sent = AtomicInteger()
     val worked = AtomicInteger()
     val failed = AtomicInteger()
@@ -227,7 +227,7 @@ private class Stats {
 }
 
 /** A player on its own connection and copy of the game, with a [Bot] building while it's in. */
-private class Client(
+internal class Client(
     val label: String, val host: String, val port: Int, val password: String, val clientId: String,
     val log: (String) -> Unit,
 ) {
@@ -269,6 +269,14 @@ private class Client(
         runner.stop()
     }
 
+    /** Loses the connection as the network going away would. */
+    fun drop() {
+        leaving = true
+        stopBot()
+        remote.cut()
+        runner.stop()
+    }
+
     /** Anything gone wrong since last asked: a lost connection or going out of step. */
     fun problems(): List<String> {
         val out = ArrayList<String>()
@@ -295,7 +303,7 @@ private class Client(
  * and then tries something that should be refused. Each command's effect is looked for a few seconds later.
  * Everything but the pacing runs on the game thread.
  */
-private class Bot(private val client: Client, private val rng: Random) {
+internal class Bot(private val client: Client, private val rng: Random) {
     private class Check(val kind: String, val until: Long, val meantToFail: Boolean, val took: (World) -> Boolean)
 
     private val checks = ArrayList<Check>()
