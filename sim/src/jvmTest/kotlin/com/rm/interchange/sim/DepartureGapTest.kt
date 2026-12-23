@@ -269,7 +269,9 @@ class DepartureGapTest {
             for (s in f.world.stations) if (s != null) f.world.dropStationBuilding(s)
             for (version in listOf(42, Save.VERSION)) {
                 val back = Save.read(Save.write(f.world, version = version))
-                assertEquals(f.world.checksum(), back.checksum())
+                // Records start afresh from a save before 78.
+                val records = version >= 78
+                assertEquals(f.world.checksum(records), back.checksum(records))
                 val members: List<Carrier?> = when (kind) {
                     VehicleKind.ENGINE -> back.trains
                     VehicleKind.ROAD -> back.roadVehicles
