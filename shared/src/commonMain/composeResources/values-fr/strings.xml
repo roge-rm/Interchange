@@ -1231,6 +1231,9 @@
     <string name="cause_too_many">%1$d sur ce trajet, environ %2$d suffiraient au fret</string>
     <string name="cause_one_way">Plein à %1$d&#160;% dans un sens, %2$d&#160;% dans l'autre</string>
     <string name="cause_empty_back">Rien à rapporter</string>
+    <string name="cause_almost_empty">Roule presque à vide</string>
+    <string name="cause_mostly_empty">Roule surtout à vide</string>
+    <string name="cause_not_taken">Aucun autre arrêt du trajet ne prend les %1$s à bord</string>
     <string name="cause_empty">A rapporté %1$d&#160;% de ce qu'il ferait plein</string>
     <string name="cause_not_paid">Plein, mais son fret n'est pas livré</string>
     <string name="cause_long_stops">%1$d&#160;% de son temps se passe aux arrêts</string>

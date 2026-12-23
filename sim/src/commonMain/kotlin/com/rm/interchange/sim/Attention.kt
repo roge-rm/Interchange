@@ -43,8 +43,10 @@ class Cause(val kind: Kind, val a: Int = 0, val b: Int = 0) {
         OneWay,
         /** Nothing to carry on part of its round, and full loads the rest of the way barely pay for it. */
         EmptyBack,
-        /** a: what it earned over the year, in percent of what full loads would have. */
+        /** a: what it earned over the year, in percent of what full loads would have, b: percent full those on its route left last month, or -1. */
         Empty,
+        /** a: how much of what's aboard no other stop of its orders takes, so it never gets off, b: which cargo. */
+        NotTaken,
         /** Full last month, yet next to nothing earned over the year: what it carries isn't being delivered. */
         NotPaid,
         /** a: percent of its round trip stood at stops. */
@@ -237,6 +239,7 @@ internal fun World.losingCauses(v: Carrier, runs: RouteRuns): List<Cause> {
     if (!running(v)) return listOf(Cause(Cause.Kind.Stopped))
     val legs = legsOf(v)
     if (legs.isEmpty()) return listOf(Cause(Cause.Kind.NoOrders))
+    neverOff(v)?.let { return listOf(it) }
     // Only once there's a whole month to go by.
     if (linkStats.values.any { !it.last.empty } && legs.all { (linkStats[it]?.last?.departures ?: 0) == 0 }) return listOf(Cause(Cause.Kind.NoTrips))
     val r = roundTrip(v, runs) ?: return emptyList()
@@ -265,18 +268,44 @@ internal fun World.losingCauses(v: Carrier, runs: RouteRuns): List<Cause> {
         val mates = route.flatMap { runs.yearOn[it].orEmpty() }.filter { it.owner == v.owner }.distinct()
         val half = year * 5 / 8
         val together = mates.sumOf { runs.earned(this, it) }
+        val load = routeLoad(v)
         val needed = if (half <= 0) 0 else ((together + half - 1) / half).toInt()
         when {
-            fill < 5 && r.emptiest >= 50 -> out += Cause(Cause.Kind.NotPaid)
+            fill < NO_PAY && load >= HALF_FULL -> out += Cause(Cause.Kind.NotPaid)
             r.fullest >= 40 && r.emptiest in 0..15 -> out += Cause(Cause.Kind.OneWay, r.fullest, r.emptiest)
             // Not when even one would run near empty.
             mates.size > needed && together * 2 >= half && !waitingFor(v) -> out += Cause(Cause.Kind.TooMany, mates.size, needed)
-            else -> out += Cause(Cause.Kind.Empty, fill)
+            else -> out += Cause(Cause.Kind.Empty, fill, load)
         }
     }
     if (r.bare && r.couldEarn > 0 && r.couldEarn * 2 < r.costs * 3 && out.none { it.kind == Cause.Kind.OneWay }) out += Cause(Cause.Kind.EmptyBack)
     if (pays && stopShare >= STOP_SHARE + 15) out += Cause(Cause.Kind.LongStops, stopShare)
     return out.take(MOST_CAUSES)
+}
+
+/** How full the vehicles on [v]'s route left its stops last month, in percent, or -1 if none did. */
+private fun World.routeLoad(v: Carrier): Int {
+    var on = 0L
+    var room = 0L
+    for (leg in legsOf(v).toSet()) linkStats[leg]?.last?.let { m ->
+        for (c in 0 until cargoCount) if (v.capacity(c) > 0) { on += m.load[c]; room += m.capacity[c] }
+    }
+    return if (room == 0L) -1 else (on * 100 / room).toInt()
+}
+
+/**
+ * Half of [v]'s room or more taken by cargo going nowhere in particular that no stop but the one it's from takes,
+ * so it rides for good: a bus to a stop nobody lives or works near, say.
+ */
+private fun World.neverOff(v: Carrier): Cause? {
+    if (v.orders.any { Order.has(it, Order.UNLOAD) || Order.has(it, Order.TRANSFER) }) return null
+    val stops = v.orders.filter { isStop(it) }.mapNotNull { stations.getOrNull(Order.station(it)) }.distinct()
+    val aboard = IntArray(cargoCount) { c ->
+        v.cargo[c].sumOf { p -> if (p.dest == -1 && stops.none { it.id != p.origin && accepts(it, c) }) p.count else 0 }
+    }
+    if (aboard.sum() * 2 < (0 until cargoCount).sumOf { v.capacity(it) }.coerceAtLeast(1)) return null
+    val c = aboard.indices.maxBy { aboard[it] }
+    return Cause(Cause.Kind.NotTaken, aboard[c], c)
 }
 
 /** Whether a vehicleful or more of what [v] carries waits at every stop on its way, on average. */
@@ -458,6 +487,9 @@ private const val STOP_SHARE = 50
 private const val SHORT_TILES = 15
 /** Percent of what full loads would earn, below which it's running mostly empty. */
 private const val POOR_LOAD = 50
+/** Earning less than this percent of full loads while its route's vehicles leave this full, it isn't being paid for them. */
+private const val NO_PAY = 15
+private const val HALF_FULL = 50
 /** Departures last month on a leg before its load and how often they leave are worth going by. */
 private const val ENOUGH_DEPARTURES = 4
 private const val YEAR_TICKS = 365L * Calendar.TICKS_PER_DAY

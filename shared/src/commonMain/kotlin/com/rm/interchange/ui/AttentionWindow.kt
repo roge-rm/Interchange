@@ -157,7 +157,12 @@ private fun causeText(k: Cause): String = when (k.kind) {
     Cause.Kind.TooMany -> stringResource(Res.string.cause_too_many, k.a, k.b)
     Cause.Kind.OneWay -> stringResource(Res.string.cause_one_way, k.a, k.b)
     Cause.Kind.EmptyBack -> stringResource(Res.string.cause_empty_back)
-    Cause.Kind.Empty -> stringResource(Res.string.cause_empty, k.a)
+    Cause.Kind.Empty -> (if (k.b >= 0) k.b else k.a).let { load ->
+        if (load < 15) stringResource(Res.string.cause_almost_empty)
+        else if (load <= 40) stringResource(Res.string.cause_mostly_empty)
+        else stringResource(Res.string.cause_empty, k.a)
+    }
+    Cause.Kind.NotTaken -> stringResource(Res.string.cause_not_taken, cargoAmount(k.b, k.a))
     Cause.Kind.NotPaid -> stringResource(Res.string.cause_not_paid)
     Cause.Kind.LongStops -> stringResource(Res.string.cause_long_stops, k.a)
     Cause.Kind.Short -> stringResource(Res.string.cause_short, k.a)

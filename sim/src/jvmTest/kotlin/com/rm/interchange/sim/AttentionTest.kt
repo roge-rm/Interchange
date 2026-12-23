@@ -107,6 +107,17 @@ class AttentionTest {
         }
     }
 
+    /** Riders going nowhere in particular with nobody living near either stop: the bus is full and earns nothing. */
+    @Test
+    fun ridersNoStopTakesAreTheCauseAndNotEmptiness() {
+        val w = ranTwoYears()
+        val v = w.roadVehicles[0]!!
+        v.cargo[Cargo.PASSENGERS] += Packet(-1, 0, v.capacity(Cargo.PASSENGERS), w.tick)
+        val cause = w.losing().causes.single()
+        assertEquals(Cause.Kind.NotTaken, cause.kind)
+        assertEquals(v.capacity(Cargo.PASSENGERS) to Cargo.PASSENGERS, cause.a to cause.b)
+    }
+
     @Test
     fun orderAndStopComeFirst() {
         val w = ranTwoYears()

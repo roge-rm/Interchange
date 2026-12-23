@@ -1248,6 +1248,9 @@
     <string name="cause_too_many">%1$d run this route, about %2$d could carry its cargo</string>
     <string name="cause_one_way">%1$d% full one way, %2$d% the other</string>
     <string name="cause_empty_back">Nothing to carry back</string>
+    <string name="cause_almost_empty">Runs almost empty</string>
+    <string name="cause_mostly_empty">Runs mostly empty</string>
+    <string name="cause_not_taken">No other stop on its route takes the %1$s aboard</string>
     <string name="cause_empty">Earned %1$d% of what full loads would</string>
     <string name="cause_not_paid">Full, but what it carries isn't being delivered</string>
     <string name="cause_long_stops">%1$d% of its time is spent at stops</string>
