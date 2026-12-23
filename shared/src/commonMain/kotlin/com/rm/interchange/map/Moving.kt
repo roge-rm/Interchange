@@ -58,6 +58,11 @@ private val railItems = ArrayList<FloatArray>()
 private val railSpots = FloatBuffer()
 private val roadItems = ArrayList<FloatArray>()
 private val roadSpots = FloatBuffer()
+/**
+ * The tunnel mouths on screen that open away from the viewer, by their tile and the one the track comes from: the
+ * mouth's middle, the way out of it in the world, and the line its wall stands on, as a point on screen and how far down it goes a pixel across.
+ */
+private val backMouths = HashMap<Int, FloatArray>()
 private val gateCars = FloatBuffer()
 
 /** A list of floats that keeps its array between frames. */
@@ -121,6 +126,7 @@ internal fun DrawScope.drawMoving(world: World, view: View, sheets: Sheets, movi
     // Bridges a tile at a time, a step of pier at a time up from the ground, just in front of what's on the tile
     // under them; trains on a bridge are put further forward still. Tunnel mouths like engine houses.
     spansDrawing.clear()
+    backMouths.clear()
     for (s in moving.now.spans) {
         val key = spanKey(world, s)
         if (holdNewSpans && key !in spansDrawn) continue
@@ -134,6 +140,7 @@ internal fun DrawScope.drawMoving(world: World, view: View, sheets: Sheets, movi
             val portals = if (tube) Atlas.TUBE_PORTAL else if (guide) Atlas.GUIDE_PORTAL else Atlas.PORTAL
             for ((hx, hy, out) in listOf(Triple(s.x0, s.y0, edgeOf(-dx, -dy)), Triple(s.x1, s.y1, edgeOf(dx, dy)))) {
                 tileItem(items, view, hx, hy, s.height.toFloat(), DEPOT_DEPTH, portals[painter.viewEdge(out)])
+                backMouth(world, view, hx, hy, out, painter.viewEdge(out), s.height.toFloat())
                 if (s.road) {
                     val floor = Atlas.ROAD_FLOOR[(if (surfaceOf(s.roadKind) >= Surface.PAVED) 4 else 0) + painter.viewEdge(out)]
                     tileItem(items, view, hx, hy, s.height.toFloat(), ROAD_FLOOR_DEPTH, floor)
@@ -409,10 +416,16 @@ internal fun DrawScope.drawMoving(world: World, view: View, sheets: Sheets, movi
         // On a bridge, at its deck's height and in front of the deck.
         val deck = v.deck(i)
         if (deck >= 0f || onRamp(world, x, y)) reach += ON_DECK
-        val item = add(items, world, view, x, y, cell.toFloat(), reach, v.sprite(i), deck, wreck = v.wrecked(i))
+        // Going into a tunnel that opens away from the viewer, what's past the mouth's wall is under the hill, and the
+        // rest shows behind the wall.
+        val mouth = if (backMouths.isEmpty() || deck >= 0f || v.ship(i) >= 0 || v.aircraft(i) >= 0) null
+            else backMouths[world.index(x.toInt().coerceIn(0, world.width - 1), y.toInt().coerceIn(0, world.height - 1))]
+                ?.takeIf { m -> (x - m[0]) * m[2] + (y - m[1]) * m[3] - v.length(i) / 2 < -MOUTH_IN }
+        if (mouth != null) reach = minOf(reach, view.toViewX(mouth[0], mouth[1]) + view.toViewY(mouth[0], mouth[1]) + DEPOT_DEPTH - 0.1f - view.toViewX(x, y) - view.toViewY(x, y))
+        val item = add(items, world, view, x, y, cell.toFloat(), reach, v.sprite(i), deck, wreck = v.wrecked(i), mouth = mouth)
         if (lamps && item != null && !inShed && !v.wrecked(i)) lampsOf(world, view, moving.now.spans, item, key, x, y, angle, v.length(i), deck)
         // Train cars on the ground in a row join the chain; anything else ends it.
-        val joins = item != null && key >= 0 && deck < 0f && !inShed
+        val joins = item != null && key >= 0 && deck < 0f && !inShed && mouth == null
         if (!joins || key != chainKey + 1 || key / 256 != chainKey / 256) settle()
         if (joins) {
             railItems += item!!
@@ -543,7 +556,9 @@ internal fun liveItems(
         val low = it[6] >= 0f
         if (low) cut(it[6], it[7], it[1] - hw * 1.5f, it[2] - hw * 2f, it[1] + hw * 1.5f, it[2] + hw)
         val mode = if (it[5] == 1f) LIVE_SHADOW else if (it[5] == 2f) LIVE_WRECK else LIVE_PLAIN
+        if (it.size > 10) hideBelow(live, it, hw)
         live.sprite(model, it[3].toInt(), it[1], it[2], mode, if (low) it[6] else -1f, if (low) it[7] else -1f)
+        live.clearHidden()
     }
 }
 
@@ -1219,6 +1234,35 @@ private fun DrawScope.tileItem(items: ArrayList<FloatArray>, view: View, x: Int,
     items += floatArrayOf(vx + vy + depth, sx, sy, cell.toFloat(), -1f)
 }
 
+/** Notes the tunnel mouth on tile ([x], [y]) at height [h] in [backMouths] if it opens away from the viewer: world edge [out], view edge [viewOut]. */
+private fun DrawScope.backMouth(world: World, view: View, x: Int, y: Int, out: Int, viewOut: Int, h: Float) {
+    if (viewOut != Track.XM && viewOut != Track.YM) return
+    val dx = if (out == Track.XP) 1 else if (out == Track.XM) -1 else 0
+    val dy = if (out == Track.YP) 1 else if (out == Track.YM) -1 else 0
+    val mx = x + 0.5f
+    val my = y + 0.5f
+    val vx = view.toViewX(mx - dx * MOUTH_IN, my - dy * MOUTH_IN)
+    val vy = view.toViewY(mx - dx * MOUTH_IN, my - dy * MOUTH_IN)
+    val sx = view.screenX(vx, vy, size.width)
+    val sy = view.screenY(vx, vy, h, size.height)
+    val margin = view.halfWidth * 4
+    if (sx < -margin || sx > size.width + margin || sy < -margin || sy > size.height + margin) return
+    // The wall stands across the track, so along v for a track along u.
+    val m = floatArrayOf(mx, my, dx.toFloat(), dy.toFloat(), sx, sy, (if (viewOut == Track.XM) -1f else 1f) * view.halfHeight / view.halfWidth)
+    backMouths[world.index(x, y)] = m
+    if (world.inside(x + dx, y + dy)) backMouths[world.index(x + dx, y + dy)] = m
+}
+
+/** Hides what of vehicle [it] is below the line of the tunnel mouth it's going into. The steps of the line are within the wall, drawn over them. */
+private fun hideBelow(live: LiveBuilder, it: FloatArray, hw: Float) {
+    val step = maxOf(2f, hw / 32)
+    var x = it[1] - hw * 1.5f
+    while (x < it[1] + hw * 1.5f) {
+        live.hide(x, it[9] + (x + step / 2 - it[8]) * it[10], x + step, it[2] + hw * 2f)
+        x += step
+    }
+}
+
 /** Whether world point ([x], [y]) is on a bridge's ramp head, drawn in front of the ramp as on a deck. */
 private fun onRamp(world: World, x: Float, y: Float): Boolean {
     val tx = x.toInt()
@@ -1274,10 +1318,13 @@ private const val ROAD_FLOOR_DEPTH = -0.95f
 /** How far in front of its tile's middle an engine house is drawn, in view depth: past anything on the tile, short of the tile in front. */
 private const val DEPOT_DEPTH = 0.95f
 
+/** How far in from its tile's middle a tunnel mouth's wall stands, as the art has it. */
+private const val MOUTH_IN = 0.1f
+
 /** The most ticks between two views that vehicles are drawn gliding between them. */
 internal const val GLIDE_TICKS = 8f
 
-private fun DrawScope.add(items: ArrayList<FloatArray>, world: World, view: View, x: Float, y: Float, cell: Float, reach: Float = 0f, model: Int = -1, deck: Float = -1f, shadow: Boolean = false, wreck: Boolean = false): FloatArray? {
+private fun DrawScope.add(items: ArrayList<FloatArray>, world: World, view: View, x: Float, y: Float, cell: Float, reach: Float = 0f, model: Int = -1, deck: Float = -1f, shadow: Boolean = false, wreck: Boolean = false, mouth: FloatArray? = null): FloatArray? {
     val vx = view.toViewX(x, y)
     val vy = view.toViewY(x, y)
     val sx = view.screenX(vx, vy, size.width)
@@ -1286,7 +1333,8 @@ private fun DrawScope.add(items: ArrayList<FloatArray>, world: World, view: View
     if (sx < -margin || sx > size.width + margin || sy < -margin || sy > size.height + margin * 2) return null
     // Where it stands in the view, for cutting away what's behind a building; up off the ground, nothing's in front.
     val low = !shadow && deck < 0f
-    val item = floatArrayOf(vx + vy + reach, sx, sy, cell, model.toFloat(), if (shadow) 1f else if (wreck) 2f else 0f, if (low) vx else -1f, if (low) vy else -1f)
+    var item = floatArrayOf(vx + vy + reach, sx, sy, cell, model.toFloat(), if (shadow) 1f else if (wreck) 2f else 0f, if (low) vx else -1f, if (low) vy else -1f)
+    if (mouth != null) item += floatArrayOf(mouth[4], mouth[5], mouth[6])
     items += item
     return item
 }

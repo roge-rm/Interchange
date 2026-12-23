@@ -218,6 +218,29 @@ class LiveTest {
     }
 
     @Test
+    fun aCarGoingIntoATunnelShowsOnlyAboveTheMouthsLine() {
+        val (_, b) = builder()
+        b.begin(Zoom.SHARPEST, Zoom.LEVELS[Zoom.SHARPEST], 1f)
+        // A line through the middle of the sprite, going down to the right a pixel in two, then a car that isn't cut.
+        val items = arrayListOf(
+            floatArrayOf(1f, 100f, 100f, 1f, 0f, 0f, 1f, 1f, 100f, 20f, 0.5f),
+            floatArrayOf(2f, 100f, 100f, 1f, 0f, 0f, 1f, 1f),
+        )
+        liveItems(items, emptyList(), 64f, b) { _, _, _, _, _, _ -> }
+        val batch = b.batch()!!
+        val k = kinds(batch)
+        assertEquals(LIVE_SPRITE, k.last())
+        assertTrue(k.size > 2 && k.dropLast(1).all { it == LIVE_PIECE })
+        val whole = (k.size - 1) * LIVE_FLOATS
+        for (i in 0 until k.size - 1) {
+            val o = i * LIVE_FLOATS
+            val middle = (batch.data[o + 4] + batch.data[o + 6]) / 2
+            assertTrue(batch.data[o + 7] <= 20f + (middle - 100f) * 0.5f + 1.5f)
+            assertEquals(batch.data[whole + 5], batch.data[o + 5])
+        }
+    }
+
+    @Test
     fun aircraftAndShadowsAreNotCutAndBuildingsGoInOnce() {
         val (_, b) = builder()
         b.begin(Zoom.SHARPEST, Zoom.LEVELS[Zoom.SHARPEST], 1f)
