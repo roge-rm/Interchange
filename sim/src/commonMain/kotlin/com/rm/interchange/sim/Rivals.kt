@@ -1092,8 +1092,8 @@ internal fun World.tryFreight(r: Rival, c: Company, from: Industry, to: Industry
     val year = Calendar.year(startYear, day)
     val surface = Surface.entries(year).firstOrNull { Surface.SPEED[it] >= model.speed } ?: Surface.entries(year).last()
     val runs = runs(c.id, path, surface)
-    val roadCost = runs.sumOf { roadCost(c, it).coerceAtLeast(0) }
-    val cost = roadCost + build(Prices.ROAD_STOP, Mix.ROAD_STOP) * 2 + build(Prices.DEPOT, Mix.DEPOT) + price(model.cost) * 2
+    val laying = wayCost(c, runs) ?: return Tried.CANT
+    val cost = laying + build(Prices.ROAD_STOP, Mix.ROAD_STOP) * 2 + build(Prices.DEPOT, Mix.DEPOT) + price(model.cost) * 2
     val month = roster.industries[from.kind].produces[cargo] * from.level / 16
     if (!roadPays(model, cargo, month / 2, path, surface, cost - price(model.cost) * 2, payback)) return Tried.CANT
     // Where the stops and garage go is found before anything's spent.
@@ -1135,7 +1135,7 @@ internal fun World.tryFreightToTown(r: Rival, c: Company, from: Industry, to: To
     val year = Calendar.year(startYear, day)
     val surface = Surface.entries(year).firstOrNull { Surface.SPEED[it] >= model.speed } ?: Surface.entries(year).last()
     val runs = runs(c.id, path, surface)
-    val cost = runs.sumOf { roadCost(c, it).coerceAtLeast(0) } + build(Prices.ROAD_STOP, Mix.ROAD_STOP) * 2 + build(Prices.DEPOT, Mix.DEPOT) + price(model.cost) * 2
+    val cost = (wayCost(c, runs) ?: return Tried.CANT) + build(Prices.ROAD_STOP, Mix.ROAD_STOP) * 2 + build(Prices.DEPOT, Mix.DEPOT) + price(model.cost) * 2
     val laid = laidEdges(path)
     val joined = joinedBy(path, laid)
     val siteA = stopSiteBy(c, from, path, true, laid, joined, -1) ?: return Tried.CANT
@@ -1183,8 +1183,8 @@ internal fun World.tryRoute(r: Rival, c: Company, t1: Town, t2: Town, model: Eng
     // The cheapest surface the vehicles can go their top speed on.
     val surface = Surface.entries(year).firstOrNull { Surface.SPEED[it] >= model.speed } ?: Surface.entries(year).last()
     val runs = runs(c.id, path, surface)
-    val roadCost = runs.sumOf { roadCost(c, it).coerceAtLeast(0) }
-    val cost = roadCost + build(Prices.ROAD_STOP, Mix.ROAD_STOP) * 2 + build(Prices.DEPOT, Mix.DEPOT) + price(model.cost) * 2
+    val laying = wayCost(c, runs) ?: return Tried.CANT
+    val cost = laying + build(Prices.ROAD_STOP, Mix.ROAD_STOP) * 2 + build(Prices.DEPOT, Mix.DEPOT) + price(model.cost) * 2
     // What a stop in the middle of the smaller town gets a month, each way.
     if (!roadPays(model, Cargo.PASSENGERS, minOf(t1.population, t2.population) / 3, path, surface, cost - price(model.cost) * 2, payback)) return Tried.CANT
     // Where the stops and garage go is found before anything's spent.
@@ -1265,7 +1265,7 @@ private fun World.tryFeeder(r: Rival, c: Company, t: Town, s: Station): Tried {
     val year = Calendar.year(startYear, day)
     val surface = Surface.entries(year).firstOrNull { Surface.SPEED[it] >= model.speed } ?: Surface.entries(year).last()
     val runs = runs(c.id, path, surface)
-    val cost = runs.sumOf { roadCost(c, it).coerceAtLeast(0) } + build(Prices.ROAD_STOP, Mix.ROAD_STOP) * 2 + build(Prices.DEPOT, Mix.DEPOT) + price(model.cost) * 2
+    val cost = (wayCost(c, runs) ?: return Tried.CANT) + build(Prices.ROAD_STOP, Mix.ROAD_STOP) * 2 + build(Prices.DEPOT, Mix.DEPOT) + price(model.cost) * 2
     if (!inHand(c, cost)) return Tried.POOR
     for (run in runs) apply(run)
     apply(Command.RoadStop(c.id, last % width, last / width))
@@ -1286,19 +1286,89 @@ private fun World.undo(c: Company, vararg tiles: Int): Tried {
     return Tried.CANT
 }
 
-/** [path] cut into straight runs of road to lay, each starting where the last ended. */
-internal fun runs(company: Int, path: IntArray, surface: Int): List<Command.Road> {
-    val out = ArrayList<Command.Road>()
+/**
+ * [path] cut into what lays it: straight runs of road, each starting where the last ended, and a bridge over each
+ * stretch of water, after the road up to both its ends.
+ */
+internal fun World.runs(company: Int, path: IntArray, surface: Int): List<Command> {
+    val out = ArrayList<Command>()
+    val gaps = crossings(path)
     var start = 0
+    var g = 0
     for (k in 1 until path.size) {
-        val turns = k == path.size - 1 || dirOf(path[k - 1], path[k]) != dirOf(path[k], path[k + 1])
+        while (g < gaps.size && gaps[g].last < k) g++
+        val gap = gaps.getOrNull(g)
+        if (gap != null && k in gap.first + 1 until gap.last) continue
+        if (gap != null && k == gap.last) {
+            start = k
+            continue
+        }
+        val turns = k == path.size - 1 || k == gap?.first || dirOf(path[k - 1], path[k]) != dirOf(path[k], path[k + 1])
         if (turns) {
             out += Command.Road(company, path[start] and 0xffff, path[start] ushr 16, path[k] and 0xffff, path[k] ushr 16, surface, remove = false)
             start = k
         }
     }
+    for (gap in gaps) {
+        val a = path[gap.first]
+        val b = path[gap.last]
+        out += Command.RoadBridge(company, a and 0xffff, a ushr 16, b and 0xffff, b ushr 16, bridgeStyle(gap.last - gap.first - 1, Surface.SPEED[surface]), surface)
+    }
     return out
 }
+
+/** What [runs] from [World.runs] cost [c], or null if one of its bridges can't be built. */
+internal fun World.wayCost(c: Company, runs: List<Command>): Long? {
+    var sum = 0L
+    for (run in runs) {
+        val cost = layCost(c, run)
+        if (cost < 0 && run is Command.RoadBridge) return null
+        sum += cost.coerceAtLeast(0)
+    }
+    return sum
+}
+
+/** What one of [World.runs] costs [c], or -1 if it can't be built. */
+internal fun World.layCost(c: Company, run: Command): Long = when (run) {
+    is Command.Road -> roadCost(c, run)
+    is Command.RoadBridge -> roadBridgeCost(c, run)
+    else -> -1
+}
+
+/** The road bridge for [length] tiles this year: the first as fast as [speed], or the fastest that reaches. */
+private fun World.bridgeStyle(length: Int, speed: Int): Int {
+    val open = openBridges().filter { Spans.LONGEST[it] >= length }
+    return open.firstOrNull { Spans.ROAD_SPEED[it] >= speed } ?: open.lastOrNull() ?: Spans.TRESTLE
+}
+
+private fun World.openBridges(): List<Int> {
+    val year = Calendar.year(startYear, day)
+    return (Spans.TRESTLE..Spans.CONCRETE).filter { year >= Spans.FROM[it] }
+}
+
+/** The stretches of [path] to bridge, as places in it from head to head: the flat land either side of the water. Bridges there already aren't in it. */
+private fun World.crossings(path: IntArray): List<IntRange> {
+    val out = ArrayList<IntRange>()
+    var k = 0
+    var land = 0
+    while (k < path.size) {
+        val i = tileOf(path[k])
+        val span = spanHeads[i]
+        if (span != null && k + 1 < path.size && deck[tileOf(path[k + 1])] == span) {
+            k++
+            while (k < path.size && deck[tileOf(path[k])] == span) k++
+            land = k
+        } else if (isWater(i % width, i / width)) {
+            while (k < path.size - 1 && !dryFlat(tileOf(path[k]))) k++
+            out += land..k
+            land = k
+        } else if (isFlat(i % width, i / width)) land = k
+        k++
+    }
+    return out
+}
+
+private fun World.dryFlat(i: Int) = isFlat(i % width, i / width) && !isWater(i % width, i / width)
 
 /** The way from packed tile [a] to the next, [b], as a [Track] edge. */
 private fun dirOf(a: Int, b: Int): Int {
@@ -1375,11 +1445,13 @@ internal fun World.tileOf(p: Int) = index(p and 0xffff, p ushr 16)
 internal fun straightEdges(edges: Int) =
     edges == roadBit(Track.XM) or roadBit(Track.XP) || edges == roadBit(Track.YM) or roadBit(Track.YP)
 
-/** The road edges each tile of [path] will have once it's laid, by tile index. */
+/** The road edges each tile of [path] will have once it's laid, by tile index. Bridges aren't in it, as nothing can go on them. */
 internal fun World.laidEdges(path: IntArray): HashMap<Int, Int> {
     val out = HashMap<Int, Int>()
+    val gaps = crossings(path)
     for (k in path.indices) {
         val i = tileOf(path[k])
+        if (spanHeads.containsKey(i) || deck.containsKey(i) || gaps.any { k in it }) continue
         var e = out[i] ?: roadEdges(i)
         if (k > 0) e = e or roadBit(dirOf(path[k], path[k - 1]))
         if (k < path.size - 1) e = e or roadBit(dirOf(path[k], path[k + 1]))
@@ -1597,8 +1669,9 @@ internal fun World.roadPath(from: Town, to: Town): IntArray? {
 /**
  * A way for a road from one of tiles [starts] to one of [goals], heading for ([gx], [gy]), as packed tiles (x in the
  * low 16 bits, y above), over ground a road can be laid on and along roads already there. It turns only on level
- * ground, and on a slope keeps straight, so the road it lays meets itself level at every join. Null if there's none
- * within reach.
+ * ground, and on a slope keeps straight, so the road it lays meets itself level at every join. It crosses water where
+ * a bridge can go straight over from flat land to flat land, and takes road bridges there already. Null if there's
+ * none within reach.
  */
 internal fun World.roadPath(starts: List<Int>, goals: Set<Int>, gx: Int, gy: Int): IntArray? {
     if (starts.isEmpty() || goals.isEmpty()) return null
@@ -1613,6 +1686,7 @@ internal fun World.roadPath(starts: List<Int>, goals: Set<Int>, gx: Int, gy: Int
         heap.push(h(i).toLong() shl 32 or s.toLong())
     }
     val limit = (chebyshev(starts[0] % width, starts[0] / width, gx, gy) + 10).let { it * it * 12 }.coerceAtMost(PATH_LIMIT)
+    val reach = openBridges().maxOfOrNull { Spans.LONGEST[it] } ?: 0
     var expanded = 0
     while (!heap.isEmpty() && expanded < limit) {
         val top = heap.pop()
@@ -1630,6 +1704,12 @@ internal fun World.roadPath(starts: List<Int>, goals: Set<Int>, gx: Int, gy: Int
                 val tile = at / 5
                 tiles += (tile / width shl 16) or (tile % width)
                 at = back[at] ?: break
+                // The tiles a bridge went over.
+                val dx = at / 5 % width - tile % width
+                val dy = at / 5 / width - tile / width
+                for (k in 1 until maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy))) {
+                    tiles += (tile / width + dy.coerceIn(-1, 1) * k shl 16) or (tile % width + dx.coerceIn(-1, 1) * k)
+                }
             }
             tiles.reverse()
             return tiles.toIntArray()
@@ -1646,17 +1726,55 @@ internal fun World.roadPath(starts: List<Int>, goals: Set<Int>, gx: Int, gy: Int
             val ny = ty + Track.dy(e)
             if (!inside(nx, ny)) continue
             val ni = index(nx, ny)
-            val step = stepCost(ni, e) ?: continue
-            val ns = ni * 5 + Track.opposite(e)
+            val over = if (came != 4 && e == Track.opposite(came)) pastBridge(t, ni, e, reach) else 0L
+            val land = if (over != 0L) (over ushr 32).toInt() else ni
+            val step = if (over != 0L) over.toInt() else stepCost(ni, e) ?: continue
+            val ns = land * 5 + Track.opposite(e)
             val ng = g + step + if (came != 4 && e != Track.opposite(came)) TURN else 0
             if (ng >= (best[ns] ?: Int.MAX_VALUE)) continue
             best[ns] = ng
             back[ns] = s
-            heap.push((ng + h(ni)).toLong() shl 32 or ns.toLong())
+            heap.push((ng + h(land)).toLong() shl 32 or ns.toLong())
         }
     }
     return null
 }
+
+/**
+ * Straight on over a bridge from tile [t] across edge [e] to [n]: the tile past its far head, with what it costs in the
+ * low 32 bits, or 0 for no bridge. Either one that's there with road on at both ends, or a new one of up to [reach]
+ * tiles from [t] over water, where both heads are flat, bare land at the same height.
+ */
+private fun World.pastBridge(t: Int, n: Int, e: Int, reach: Int): Long {
+    val span = roadSpanAt(n)
+    if (span != null) {
+        if (innerEdge(span, n) != e || oneWayOf(span.roadKind) != 0 || roadEdges(t) and roadBit(e) == 0) return 0
+        val far = farHead(span, n)
+        val on = roadAcross(far, e)
+        if (on < 0 || roadEdges(on) and roadBit(Track.opposite(e)) == 0) return 0
+        val step = stepCost(on, e) ?: return 0
+        return on.toLong() shl 32 or (step + (span.length + 2) * MOVE_ROAD).toLong()
+    }
+    // Only where the land slopes down to water, or the water's right there.
+    if (!isWater(n % width, n / width) && (isFlat(n % width, n / width) || roadAcross(n, e).let { it < 0 || !isWater(it % width, it / width) })) return 0
+    if (!bareHead(t)) return 0
+    var i = n
+    var length = 0
+    while (!dryFlat(i)) {
+        if (++length > reach || spanHeads.containsKey(i) || deck.containsKey(i) || house[i].toInt() != 0 || industryOf[i].toInt() != 0 ||
+            road[i].toInt() != 0 || track[i].toInt() != 0 || stationTiles.containsKey(i) || depotTiles.containsKey(i)) return 0
+        i = roadAcross(i, e)
+        if (i < 0) return 0
+    }
+    if (!bareHead(i) || heightAt(i % width, i / width) != heightAt(t % width, t / width)) return 0
+    val on = roadAcross(i, e)
+    if (on < 0) return 0
+    val step = stepCost(on, e) ?: return 0
+    return on.toLong() shl 32 or (step + MOVE_NEW + length * MOVE_BRIDGE).toLong()
+}
+
+/** Whether tile [i] is flat land with nothing on it, for a bridge's head. */
+private fun World.bareHead(i: Int) = dryFlat(i) && roadEdges(i) == 0 && track[i].toInt() == 0 && !roadStops.containsKey(i) && stepCost(i, Track.XM) != null
 
 /** Whether a road reaching [edge] of tile [i] keeps to the line of the road there now. */
 private fun World.alongRoad(i: Int, edge: Int): Boolean {
@@ -1781,6 +1899,8 @@ private const val LOOSE_GARAGE_REACH = 8
 private const val MOVE_ROAD = 2
 private const val MOVE_NEW = 8
 private const val SLOPE = 4
+/** A tile of a new bridge: it costs many times what road does. */
+private const val MOVE_BRIDGE = 60
 private const val TURN = 3
 /** Most states the path search looks at, and tiles the road search. */
 private const val PATH_LIMIT = 60_000

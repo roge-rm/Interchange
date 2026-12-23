@@ -32,7 +32,7 @@ fun World.stillPossible(company: Int, idea: RouteIdea, started: Boolean): Boolea
     if (started) return true
     if (c.money < idea.cost || Calendar.year(startYear, day) !in roster[idea.model].let { it.from until it.until }) return false
     if (roadStops.containsKey(idea.a) || roadStops.containsKey(idea.b)) return false
-    idea.road?.let { r -> return r.runs.all { roadCost(c, it) >= 0 } && !depotTiles.containsKey(r.garage.first) }
+    idea.road?.let { r -> return r.runs.all { layCost(c, it) >= 0 } && !depotTiles.containsKey(r.garage.first) }
     val r = idea.rail!!
     // Land still clear, or a road to cross, or a building it was to pull down.
     fun clear(i: Int) = railFree(i) || r.houses.isNotEmpty() && house[i].toInt() != 0
@@ -41,7 +41,7 @@ fun World.stillPossible(company: Int, idea: RouteIdea, started: Boolean): Boolea
 }
 
 /** The road a [RouteIdea] goes by: what to lay, where its stops and garage go. */
-internal class RoadIdea(val path: IntArray, val runs: List<Command.Road>, val siteA: StopSite, val siteB: StopSite, val garage: Pair<Int, Int>)
+internal class RoadIdea(val path: IntArray, val runs: List<Command>, val siteA: StopSite, val siteB: StopSite, val garage: Pair<Int, Int>)
 
 /**
  * Looks for the best first route [company] could build with the money it has: a bus or truck line or a railway, by the
@@ -221,7 +221,7 @@ class RouteIdeas(private val world: World, private val company: Int) {
         val path = (if (ta != null && tb != null) roadPath(ta, tb) else if (ia != null && ib != null) middle(ib).let { (x, y) -> roadPath(around(ia), around(ib).toHashSet(), x, y) } else null) ?: return@with
         val surface = surfaceFor(model)
         val runs = runs(c.id, path, surface)
-        val each = runs.map { roadCost(c, it) }
+        val each = runs.map { layCost(c, it) }
         if (each.any { it < 0 }) return@with
         val laid = laidEdges(path)
         val joined = joinedBy(path, laid)
