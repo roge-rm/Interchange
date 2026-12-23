@@ -603,7 +603,7 @@ private fun NameWindow(
     }
     val clean = SavedGames.clean(typed)
     Window(title, onClose, Glyph.Save) {
-        Field(typed, stringResource(Res.string.save_name), { typed = it.take(SavedGames.TITLE_MOST) }, ready = true, onDone = { done() })
+        Field(typed, stringResource(Res.string.save_name), { typed = it }, ready = true, most = SavedGames.TITLE_MOST, onDone = { done() })
         warning(clean)?.let { Text(it, color = c.bad, style = KitType.Body) }
         WindowActions {
             WindowAction(stringResource(Res.string.cancel), onClick = onClose)
@@ -1342,7 +1342,7 @@ private fun RenameCompany(world: World, own: com.rm.interchange.sim.Company, sen
     val ok = clean.isNotEmpty() && clean != own.name && world.companyNameFree(clean, own.id)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f)) {
-            Field(text, stringResource(Res.string.company_name), { text = com.rm.interchange.sim.capCompanyName(it) })
+            Field(text, stringResource(Res.string.company_name), { text = it }, most = com.rm.interchange.sim.COMPANY_NAME_MOST)
         }
         ActionButton(stringResource(Res.string.rename), enabled = ok, strong = true) {
             send(com.rm.interchange.sim.Command.RenameCompany(own.id, clean))

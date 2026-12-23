@@ -34,6 +34,7 @@ import com.rm.interchange.sim.TOWN_NAME_MOST
 import com.rm.interchange.sim.VehicleEvent
 import com.rm.interchange.sim.WorldView
 import com.rm.interchange.sim.cleanName
+import com.rm.interchange.sim.placeNameLength
 import com.rm.interchange.sim.vehicleOf
 import com.rm.interchange.sim.vehicleRef
 import kotlinx.coroutines.delay
@@ -89,7 +90,7 @@ fun RenameField(what: Int, id: Int, name: String, taken: List<String>, send: (Co
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // A keyboard's Enter doesn't reach the field's own action.
         Box(Modifier.weight(1f).onPreviewKeyEvent { if (it.key == Key.Enter && it.type == KeyEventType.KeyDown) { rename(); true } else false }) {
-            Field(text, stringResource(Res.string.column_name), { text = it.take(2 * if (what == Named.TOWN) TOWN_NAME_MOST else PLACE_NAME_MOST) }, ready = true, onDone = ::rename)
+            Field(text, stringResource(Res.string.column_name), { text = it }, ready = true, most = if (what == Named.TOWN) TOWN_NAME_MOST else PLACE_NAME_MOST, length = ::placeNameLength, onDone = ::rename)
         }
         ActionButton(stringResource(Res.string.rename), enabled = wanted() != null, strong = true, onClick = ::rename)
     }

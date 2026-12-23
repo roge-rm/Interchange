@@ -71,6 +71,7 @@ import com.rm.interchange.sim.PackRef
 import com.rm.interchange.sim.Packs
 import com.rm.interchange.sim.Save
 import com.rm.interchange.sim.World
+import com.rm.interchange.sim.nameLength
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -88,16 +89,19 @@ private fun megabytes(bytes: Long): String {
     return "${tenths / 10}.${tenths % 10}"
 }
 
-/** A text box in the game's colours. With [ready], on desktop it's typed in from the start, over what's there. */
+/**
+ * A text box in the game's colours. With [ready], on desktop it's typed in from the start, over what's there.
+ * It takes no more than [most] characters, counted by [length].
+ */
 @Composable
-internal fun Field(value: String, label: String, onChange: (String) -> Unit, secret: Boolean = false, keyboard: KeyboardType = KeyboardType.Text, ready: Boolean = false, onDone: (() -> Unit)? = null) {
+internal fun Field(value: String, label: String, onChange: (String) -> Unit, secret: Boolean = false, keyboard: KeyboardType = KeyboardType.Text, ready: Boolean = false, most: Int = Int.MAX_VALUE, length: (String) -> Int = ::nameLength, onDone: (() -> Unit)? = null) {
     val c = LocalColors.current
     val typeNow = ready && desktopUi()
     val focus = remember { FocusRequester() }
     var typed by remember { mutableStateOf(TextFieldValue(value, if (typeNow) TextRange(0, value.length) else TextRange.Zero)) }
     LaunchedEffect(Unit) { if (typeNow) runCatching { focus.requestFocus() } }
     OutlinedTextField(
-        typed.copy(text = value), { typed = it; if (it.text != value) onChange(it.text) }, label = { Text(label) }, singleLine = true,
+        typed.copy(text = value), { typed = fitTyped(value, it, most, length); if (typed.text != value) onChange(typed.text) }, label = { Text(label) }, singleLine = true,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboard, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default),
         keyboardActions = KeyboardActions(onDone = onDone?.let { done -> { done() } }),

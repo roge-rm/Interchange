@@ -78,7 +78,8 @@ private fun hasWord(text: String, word: String): Boolean {
  */
 fun capCompanyName(name: String): String = capName(name, COMPANY_NAME_MOST)
 
-internal fun capName(name: String, most: Int): String {
+/** [name] with control characters and halves of broken pairs left out, cut to [most] code points. */
+fun capName(name: String, most: Int): String {
     val out = StringBuilder()
     var points = 0
     var i = 0
@@ -93,6 +94,9 @@ internal fun capName(name: String, most: Int): String {
     }
     return out.toString()
 }
+
+/** How many of the characters [capName] counts are in [name]. */
+fun nameLength(name: String): Int = capName(name, Int.MAX_VALUE).let { kept -> kept.length - kept.count { it.isLowSurrogate() } }
 
 /** [name] as a company would be called: [capCompanyName] and trimmed. */
 fun cleanCompanyName(name: String): String = capCompanyName(name.trim()).trim()

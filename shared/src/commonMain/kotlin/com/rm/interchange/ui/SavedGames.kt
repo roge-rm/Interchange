@@ -9,6 +9,7 @@ import com.rm.interchange.sim.Calendar
 import com.rm.interchange.sim.NewGame
 import com.rm.interchange.sim.Save
 import com.rm.interchange.sim.World
+import com.rm.interchange.sim.capName
 import kotlin.random.Random
 
 /**
@@ -28,7 +29,7 @@ object SavedGames {
     const val KEPT = 5
     const val KEPT_GAMES = 3
 
-    /** The longest title a save takes. */
+    /** The longest title a save takes, in code points. */
     const val TITLE_MOST = 48
 
     class Entry(
@@ -56,7 +57,7 @@ object SavedGames {
     }
 
     /** A title as it's kept: one line, not too long. */
-    fun clean(title: String): String = title.replace(Regex("[\\r\\n]+"), " ").trim().take(TITLE_MOST).trim()
+    fun clean(title: String): String = title.replace(Regex("[\\r\\n]+"), " ").trim().let { capName(it, TITLE_MOST) }.trim()
 
     /**
      * Saves the game running in [runner] called [title], over the save [over] if there is one, or as a new one.

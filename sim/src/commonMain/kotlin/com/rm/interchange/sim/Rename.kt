@@ -19,7 +19,7 @@ object Named {
 
 /**
  * [name] with runs of spaces made one, and marks that don't show or turn the text round left out, so two names can't
- * look the same and differ.
+ * look the same and differ. A space at the end stays.
  */
 private fun plain(name: String): String {
     val out = StringBuilder()
@@ -28,11 +28,14 @@ private fun plain(name: String): String {
         '\u00ad', '\ufeff', in '\u0080'..'\u009f', in '\u200b'..'\u200f', in '\u2028'..'\u202e', in '\u2060'..'\u206f' -> {}
         else -> out.append(ch)
     }
-    return out.toString().trim()
+    return out.toString()
 }
 
+/** How long [name] counts as for [cleanName], with a space at its end counted too, as more may follow it. */
+fun placeNameLength(name: String): Int = nameLength(plain(name))
+
 /** [name] as a [Named] thing of [what] would be called. */
-fun cleanName(what: Int, name: String): String = capName(plain(name), if (what == Named.TOWN) TOWN_NAME_MOST else PLACE_NAME_MOST).trim()
+fun cleanName(what: Int, name: String): String = capName(plain(name).trim(), if (what == Named.TOWN) TOWN_NAME_MOST else PLACE_NAME_MOST).trim()
 
 /** Whether [company] may rename town [t]: anyone playing alone, else the company the town thinks best of, with none as good. */
 fun World.mayRenameTown(company: Int, t: Town): Boolean {
