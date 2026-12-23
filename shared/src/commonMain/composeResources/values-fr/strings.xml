@@ -1311,4 +1311,59 @@
     <string name="milestone_ten_times">Valeur de %1$s fois l'argent de départ</string>
     <string name="milestone_top_company">Au premier rang à la fin d'une année</string>
     <string name="milestone_century">%1$s ans en affaires</string>
+    <string name="owner_of">%1$s, de %2$s</string>
+    <string name="column_owner">Propriétaire</string>
+    <string name="column_feels">Sentiment</string>
+    <string name="owner_feels">Son avis sur</string>
+    <string name="feeling_why">À cause de ceci : %1$s</string>
+    <string name="feeling_why_place">%1$s, %2$s</string>
+    <string name="owner_general">Exploite des autobus, des camions et des trains, selon ce qui rapporte.</string>
+    <string name="owner_hauler">Transporte du fret par camion et par rail, et laisse les voyageurs aux autres.</string>
+    <string name="owner_shipping">Exploite des navires, les voyageurs avant le fret, et des camions là où il n’y a pas d’eau.</string>
+    <string name="owner_shipping_freight">Exploite des navires, le fret avant les voyageurs, et des camions là où il n’y a pas d’eau.</string>
+    <string name="owner_airline">Transporte des voyageurs par avion entre les plus grandes villes.</string>
+    <string name="owner_airline_mail">Transporte des voyageurs et du courrier par avion entre les plus grandes villes.</string>
+    <string name="owner_has_contract">Détient ce contrat</string>
+    <string name="owner_after_contract">Vise ce contrat</string>
+    <string name="contracts_races">Courses</string>
+    <string name="contract_after">Le vise aussi : %1$s</string>
+    <string name="contract_join">Entrer dans la course</string>
+    <string name="contract_race_pays">Paie %1$s</string>
+    <string name="contract_race_first">Au premier qui livre %1$s, jusqu’à la fin de %2$s</string>
+    <string name="news_contract_offered_after">Contrat offert : %1$s. Aussi dans la course : %2$s</string>
+    <string name="news_race_yours">Vous avez gagné la course contre %1$s : %2$s</string>
+    <string name="news_race_left">Plus personne d’autre dans la course, le contrat est à vous : %1$s</string>
+    <string name="news_race_lost">%1$s vous a devancé pour un contrat : %2$s</string>
+    <string name="news_race_won">%1$s a gagné la course pour un contrat : %2$s</string>
+    <string name="news_contract_taken">%1$s a pris un contrat : %2$s</string>
+    <string name="news_race_nobody">Personne n’a gagné la course : %1$s</string>
+    <string name="news_grudge">%1$s garde rancune à %2$s pour %3$s</string>
+    <string name="news_grudge_you">%1$s vous garde rancune pour %2$s</string>
+    <string name="news_move_rail">%1$s a ouvert un chemin de fer à %2$s</string>
+    <string name="news_move_ship">%1$s a ouvert une ligne maritime à %2$s</string>
+    <string name="news_move_air">%1$s a ouvert une ligne aérienne depuis %2$s</string>
+    <string-array name="feelings">
+        <item>Rancune</item>
+        <item>Froid</item>
+        <item>Neutre</item>
+        <item>Amical</item>
+        <item>Respect</item>
+    </string-array>
+    <string-array name="feeling_reasons">
+        <item></item>
+        <item>un contrat perdu</item>
+        <item>des villes desservies par les deux</item>
+        <item>des industries desservies par les deux</item>
+        <item>des véhicules sur ses routes</item>
+        <item>un accident</item>
+        <item>le rachat d’une compagnie</item>
+        <item>des routes à sa disposition</item>
+        <item>les droits payés pour ses voies</item>
+        <item>un contrat mené à terme</item>
+    </string-array>
+    <string-array name="owner_borrows">
+        <item>Emprunte avec prudence.</item>
+        <item>Emprunte au besoin.</item>
+        <item>Emprunte autant que possible.</item>
+    </string-array>
 </resources>

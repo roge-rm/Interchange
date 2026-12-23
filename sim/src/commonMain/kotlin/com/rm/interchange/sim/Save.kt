@@ -16,7 +16,7 @@ package com.rm.interchange.sim
  */
 object Save {
     private val MAGIC = "ICHG".encodeToByteArray()
-    const val VERSION = 79
+    const val VERSION = 80
 
     /** A vehicle's [built] day as saved by [version]: work days from 36, calendar days before. */
     private fun World.builtOut(built: Int, version: Int) = if (version >= 36) built else built / settings.dayLength
@@ -210,6 +210,11 @@ object Save {
                     w.bool(ship != null)
                     if (ship != null) writeShipJob(w, ship)
                 }
+                if (version >= 80) {
+                    val f = rv.feelings
+                    w.uvar(f.told.toLong())
+                    for (k in f.feel.indices) { w.int(f.feel[k]); w.int(f.why[k]); w.int(f.about[k]); w.int(f.weight[k]) }
+                }
             }
             w.uvar(subsidies.size.toLong())
             for (s in subsidies) { w.int(s.cargo); w.int(s.from); w.int(s.to); w.bool(s.towns); w.int(s.company); w.int(s.months) }
@@ -363,6 +368,7 @@ object Save {
                 for (k in contracts) {
                     w.int(k.cargo); w.int(k.industry); w.int(k.town); w.int(k.amount); w.int(k.months); w.int(k.season); w.int(k.until); w.long(k.reward); w.long(k.penalty)
                     w.int(k.status); w.int(k.company); w.int(k.offerUntil); w.int(k.count); w.int(k.lastCount); w.int(k.met); w.int(k.misses); w.bool(k.started)
+                    if (version >= 80) { w.int(k.raceUntil); w.uvar(k.racers.size.toLong()); for (a in k.racers) { w.int(a.company); w.int(a.count) } }
                 }
             }
             if (version >= 70) {
@@ -389,6 +395,7 @@ object Save {
             }
             if (version >= 76) for (ind in industries) w.uvar(ind.closing.toLong())
             if (version >= 78) writeRecords(w, world, asScenario)
+            if (version >= 80) { for (c in companies) w.string(c.owner); w.int(rivalNewsOn) }
         }
         w.flush()
         val body = packer.finish()
@@ -730,6 +737,15 @@ object Save {
                     rv.freight = r.bool()
                     if (r.bool()) rv.shipJob = readShipJob(r)
                 }
+                // Before 80 no feelings, and an owner is named after the others are loaded.
+                if (version >= 80) {
+                    val f = rv.feelings
+                    f.told = r.uvar().toInt() and (1 shl MAX_COMPANIES) - 1
+                    for (k in f.feel.indices) {
+                        f.feel[k] = r.int().coerceIn(-FEEL_MOST, FEEL_MOST); f.why[k] = r.int().coerceIn(0, Why.COUNT - 1)
+                        f.about[k] = r.int(); f.weight[k] = r.int().coerceIn(0, FEEL_MOST)
+                    }
+                }
                 rivals += rv
             }
             if (version >= 22) repeat(r.uvar().toInt().also { if (it > 100_000) throw BadData("too many subsidies") }) {
@@ -969,9 +985,15 @@ object Save {
                 repeat(n.toInt()) {
                     val k = Contract(r.int(), r.int(), r.int(), r.int(), r.int(), r.int(), r.int(), r.long(), r.long())
                     if (k.cargo !in 0 until cargoCount || k.industry !in -1 until industries.size || k.town !in -1 until towns.size) throw BadData("bad contract")
-                    k.status = r.int().coerceIn(Contract.OFFERED, Contract.CANCELLED); k.company = r.int(); k.offerUntil = r.int()
+                    k.status = r.int().coerceIn(Contract.OFFERED, Contract.RACING); k.company = r.int(); k.offerUntil = r.int()
                     k.count = r.int(); k.lastCount = r.int(); k.met = r.int(); k.misses = r.int(); k.started = r.bool()
                     if (k.status == Contract.RUNNING && k.company !in companies.indices) throw BadData("bad contract")
+                    if (version >= 80) {
+                        k.raceUntil = r.int()
+                        k.racers = List(r.uvar().toInt().also { if (it !in 0..MAX_COMPANIES) throw BadData("too many racers") }) {
+                            Racer(r.int().also { if (it !in companies.indices) throw BadData("bad racer") }).also { it.count = r.int() }
+                        }
+                    }
                     contracts += k
                 }
             }
@@ -1014,6 +1036,9 @@ object Save {
             // Before 76 no closings told ahead.
             if (version >= 76) for (ind in industries) ind.closing = r.uvar().toInt().coerceIn(0, CLOSING_NOTICE).let { if (ind.closed) 0 else it }
             if (version >= 78) readRecords(r, world, ::vehicle)
+            // Before 80 no owners: each rival gets the one it would have started with.
+            if (version >= 80) { for (c in companies) c.owner = capCompanyName(r.string()); rivalNewsOn = r.int() }
+            else for (rv in rivals) companies.getOrNull(rv.company)?.owner = ownerName(rv.company, rv.home)
             // A conditional order with a test there isn't or a jump past the end is left out, as are orders past
             // the most a vehicle takes, as a command would.
             for (list in listOf<List<Carrier?>>(trains, roadVehicles, ships, aircraft)) for (v in list) {

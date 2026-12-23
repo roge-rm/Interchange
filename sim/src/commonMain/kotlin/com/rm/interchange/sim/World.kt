@@ -184,6 +184,8 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
     val goals = ArrayList<Goal>()
     /** Every contract offered, in the order offered, kept so news can still name it. */
     val contracts = ArrayList<Contract>()
+    /** The work day the news last told of a rival's grudge or move. */
+    internal var rivalNewsOn = -RIVAL_NEWS_DAYS
     /** The scenario this game is, or null for an ordinary game. */
     var scenario: Scenario? = null
     /** Made in the scenario editor: time stands still, building is free and the editor's commands work. */
@@ -494,6 +496,8 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
             warnDay()
             roadsDay()
             townsDay()
+            // Before the rivals think, so one that lost a race isn't still building for it.
+            racesDay()
             rivalsDay()
             worthDay()
             val monthStart = Calendar.dayOfMonth(startYear, day) == 1 && day > 0
@@ -501,6 +505,7 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
             // Trouble and subsidies go by months of work, the calendar's months at day length 1.
             if (workMonthEnded()) {
                 troubleMonth()
+                feelingsMonth()
                 subsidiesMonth()
             }
             if (monthStart) {
@@ -527,8 +532,8 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
     /**
      * A hash of the whole world. Players compare it to find a copy that's gone
      * out of step. Each band of rows is hashed on its own, across the cores,
-     * and the bands put together in order. Without [records] it leaves out names given and what's kept of the past,
-     * which a save from before 78 doesn't have.
+     * and the bands put together in order. Without [records] it leaves out names given, what's kept of the past
+     * and rivals' feelings, which a save from before 78 doesn't have.
      */
     fun checksum(records: Boolean = true): Long {
         val bands = LongArray(height)
@@ -578,6 +583,8 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
             // Only past what a rival from before styles has, so an old game's checksum stays as it was.
             if (r.styled) { mix(100L + r.style); mix(r.borrow.toLong()); mix(r.far.toLong()); mix(if (r.freight) 1L else 0L) }
             for (rt in r.routes) if (rt.craft != RivalRoute.ROAD) { mix(rt.a.toLong()); mix(rt.craft.toLong()) }
+            // Only once there's a feeling, so a game from before them keeps its checksum.
+            if (records) r.feelings.let { f -> if (f.any) { mix(220L + f.told); for (k in f.feel.indices) { mix(f.feel[k].toLong()); mix(f.why[k].toLong()); mix(f.about[k].toLong()); mix(f.weight[k].toLong()) } } }
             r.shipJob?.let { j -> mix(200L + j.pick); mix(j.head.toLong()); mix(j.tail.toLong()); mix(j.depth.toLong()) } }
         for (c in companies) { mix(c.money); mix(c.loan); mix(c.founded); mix(c.upkeepOwed); mix(c.trackTiles.toLong()); mix(c.roadUpkeep); mix(c.trouble.toLong()); mix(if (c.gone) 1 else 0); for (ch in c.name) mix(ch.code.toLong())
             for (b in c.insignia) mix(b.toLong()); mix(if (c.autorenew) 1L else 0L); mix(c.renewMonths.toLong()); mix(c.renewFloor)
@@ -641,10 +648,12 @@ class World(settings: NewGame, val roster: Roster = Roster.BASE, generate: Boole
                 mix(k.cargo.toLong()); mix(k.industry.toLong()); mix(k.town.toLong()); mix(k.amount.toLong()); mix(k.months.toLong()); mix(k.season.toLong())
                 mix(k.until.toLong()); mix(k.reward); mix(k.penalty); mix(k.status.toLong()); mix(k.company.toLong()); mix(k.offerUntil.toLong())
                 mix(k.count.toLong()); mix(k.lastCount.toLong()); mix(k.met.toLong()); mix(k.misses.toLong()); mix(if (k.started) 1L else 0L)
+                if (k.racers.isNotEmpty()) { mix(k.raceUntil.toLong()); for (a in k.racers) { mix(a.company.toLong()); mix(a.count.toLong()) } }
             }
         }
         // Era costs only when on, so older games keep their checksum.
         if (settings.eraCosts) mix(910L)
+        if (records && rivalNewsOn != -RIVAL_NEWS_DAYS) mix(920L + rivalNewsOn)
         // Equipment only with handling, so older games keep their checksum.
         if (settings.handling) {
             mix(900L)

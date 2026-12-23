@@ -72,6 +72,7 @@ internal fun World.buyCompany(buyer: Company, c: Command.BuyCompany) {
     val player = human(target.id)
     spend(buyer, Books.CONSTRUCTION, cost)
     takeOver(target, buyer)
+    feelBought(buyer.id, target.id)
     tell(News.COMPANY_BOUGHT, target.id or (buyer.id shl 8))
     if (player) restart(target)
 }
@@ -81,6 +82,7 @@ internal fun World.buyCompany(buyer: Company, c: Command.BuyCompany) {
  * clean, every town thinking of it as of a stranger. A statue it had stays up as the town's own.
  */
 internal fun World.restart(c: Company, news: Boolean = true) {
+    feelForgotten(c.id)
     if (contracts.isNotEmpty()) cancelContractsOf(c.id)
     c.gone = false
     c.trouble = 0
@@ -189,6 +191,7 @@ internal fun World.dissolve(c: Company) {
     for (s in subsidies) if (s.company == c.id) s.months = 0
     if (contracts.isNotEmpty()) cancelContractsOf(c.id)
     rivals.removeAll { it.company == c.id }
+    feelForgotten(c.id)
     roadsChanged()
     catchmentDirty = true
 }
@@ -209,6 +212,7 @@ internal fun World.newCompany(c: Command.NewCompany) {
         companies.getOrNull(id)?.gone == true -> {
             companies[id].name = name()
             giveInsignia(companies[id])
+            companies[id].owner = ""
             // A player taking a gone rival's slot starts with autorenew off, as a new company does.
             companies[id].autorenew = false
             companies[id].renewMonths = Autorenew.MONTHS_DEFAULT

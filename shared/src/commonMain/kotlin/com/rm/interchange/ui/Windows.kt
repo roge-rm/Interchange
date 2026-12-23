@@ -32,6 +32,9 @@ enum class Win(override val modal: Boolean = false) : Pane {
 /** A town's hall. */
 data class TownPane(val id: Int) : Pane { override val place get() = "Town" }
 
+/** The owner of computer company [company]. */
+data class OwnerPane(val company: Int) : Pane { override val place get() = "Owner" }
+
 /** The summary of the ten years before [year]. */
 data class DecadePane(val year: Int) : Pane {
     override val key get() = "Decade"

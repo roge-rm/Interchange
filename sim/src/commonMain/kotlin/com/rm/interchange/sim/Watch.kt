@@ -149,6 +149,9 @@ internal fun World.stopKind(n: News, company: Int): StopKind? = when (n.kind) {
     News.CLIMATE_DECADE -> StopKind.Weather
     News.MILESTONE -> StopKind.Milestones.takeIf { n.about shr 8 == company }
     News.DECADE -> StopKind.Decade
+    News.RACE_WON, News.RACE_NOBODY -> StopKind.Contracts.takeIf { contracts.getOrNull(n.about)?.racers?.any { it.company == company } == true }
+    News.GRUDGE -> StopKind.Companies.takeIf { n.about shr 8 and 255 == company }
+    News.RIVAL_MOVE -> StopKind.Companies
     else -> StopKind.Weather.takeIf { News.isWarning(n.kind) && Warning.company(n.about) == company }
 }
 

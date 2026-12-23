@@ -975,7 +975,8 @@ private fun Root(settings: Settings) {
                     IndustriesWindow(w, settings, go, { runner?.request(it) }, close)
                 }
             }
-            Win.Companies -> runner?.let { r -> r.game?.world?.let { w -> CompaniesWindow(r, w, settings, go, { r.request(it) }, { windows.open(Win.Insignia) }, { windows.open(Win.Milestones) }, close) } }
+            Win.Companies -> runner?.let { r -> r.game?.world?.let { w -> CompaniesWindow(r, w, settings, go, { r.request(it) }, { windows.open(Win.Insignia) }, { windows.open(Win.Milestones) }, { windows.open(OwnerPane(it)) }, close) } }
+            is OwnerPane -> runner?.let { r -> r.game?.world?.let { w -> OwnerWindow(r, w, pane.company, go, { windows.open(Win.Contracts) }, { windows.open(Win.Companies) }, close) } }
             Win.Milestones -> runner?.let { r -> r.game?.world?.let { w -> MilestonesWindow(r, w, { windows.open(DecadePane(it)) }, close) } }
             is DecadePane -> runner?.let { r -> r.game?.world?.let { w -> CompositionLocalProvider(LocalSheets provides sheets) { DecadeWindow(r, w, pane.year, { windows.open(Win.Milestones) }, close) } } }
             Win.Insignia -> runner?.game?.world?.let { w ->

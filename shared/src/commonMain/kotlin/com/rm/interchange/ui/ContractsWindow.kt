@@ -34,6 +34,13 @@ fun contractText(world: World, k: ContractView): String {
     return stringResource(Res.string.contract_total, amount, place, months.getOrElse(k.untilMonth) { "" })
 }
 
+/** Everyone after contract [k] but [me], by name. */
+@Composable
+internal fun racersText(world: World, k: ContractView, me: Int): String {
+    val names = k.racers.filter { it.company != me }.map { ownerOf(world, it.company) }
+    return if (names.size < 2) names.firstOrNull() ?: "" else stringResource(Res.string.name_and, names.dropLast(1).joinToString(", "), names.last())
+}
+
 /** Where contract [i] delivers to on the map, its industry or town, or null if it's gone. */
 fun contractMapPlace(world: World, i: Int): Pair<Float, Float>? {
     val k = world.contracts.getOrNull(i) ?: return null
@@ -57,10 +64,11 @@ fun ContractsWindow(runner: GameThread, world: World, onGo: (Float, Float) -> Un
     val months = stringArrayResource(Res.array.months)
     val view by gameView(runner)
     val views = view?.contracts.orEmpty()
+    val races = views.filter { it.status == Contract.RACING }
     val offers = views.filter { it.status == Contract.OFFERED }
     val mine = views.filter { it.status == Contract.RUNNING }
     Window(stringResource(Res.string.contracts), onClose, Glyph.Package) {
-        if (offers.isEmpty() && mine.isEmpty()) Text(stringResource(Res.string.no_contracts), color = c.textDim, style = KitType.Body)
+        if (offers.isEmpty() && races.isEmpty() && mine.isEmpty()) Text(stringResource(Res.string.no_contracts), color = c.textDim, style = KitType.Body)
         if (offers.isNotEmpty()) Head(stringResource(Res.string.contracts_offers))
         for (k in offers) {
             val terms = when (k.season) {
@@ -72,9 +80,32 @@ fun ContractsWindow(runner: GameThread, world: World, onGo: (Float, Float) -> Un
             val last = k.offerYear * 12 + k.offerMonth - 1
             val ends = stringResource(Res.string.month_year, months.getOrElse(last % 12) { "" }, last / 12)
             val place = placeOf(world, k.industry, k.town)
+            // Rivals after it: accepting is joining a race.
+            val after = if (k.racers.isEmpty()) "" else "\n" + stringResource(Res.string.contract_after, racersText(world, k, me))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ListRow(Glyph.Package, contractText(world, k), terms + "\n" + stringResource(Res.string.contract_offer_ends, ends), place?.let { p -> { onGo(p.first, p.second) } })
-                if (me >= 0) BigButton(stringResource(Res.string.accept), primary = true, glyph = Glyph.Tick) { send(Command.AcceptContract(me, k.id)) }
+                ListRow(Glyph.Package, contractText(world, k), terms + "\n" + stringResource(Res.string.contract_offer_ends, ends) + after, place?.let { p -> { onGo(p.first, p.second) } })
+                if (me >= 0) BigButton(stringResource(if (k.racers.isEmpty()) Res.string.accept else Res.string.contract_join), primary = true, glyph = Glyph.Tick) { send(Command.AcceptContract(me, k.id)) }
+            }
+        }
+        if (races.isNotEmpty()) Head(stringResource(Res.string.contracts_races))
+        for (k in races) {
+            val last = k.raceYear * 12 + k.raceMonth - 1
+            val ends = stringResource(Res.string.month_year, months.getOrElse(last % 12) { "" }, last / 12)
+            val cargo = cargoNames()
+            val terms = when (k.season) {
+                Contract.BY_DATE -> stringResource(Res.string.contract_race_pays, money(k.reward))
+                Contract.WINTER -> stringResource(Res.string.contract_offer_winter, k.months, money(k.reward), money(k.penalty))
+                else -> stringResource(Res.string.contract_offer_line, k.months, money(k.reward), money(k.penalty))
+            }
+            val place = placeOf(world, k.industry, k.town)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ListRow(Glyph.Package, contractText(world, k), terms + "\n" + stringResource(Res.string.contract_race_first, cargo.amount(k.cargo, k.raceAmount), ends), place?.let { p -> { onGo(p.first, p.second) } })
+                // Whoever's ahead at the top.
+                for (a in k.racers.sortedByDescending { it.count }) {
+                    val name = if (a.company == me) stringResource(Res.string.your_company) else ownerOf(world, a.company)
+                    FillBarRow(name, if (k.raceAmount > 0) a.count.toFloat() / k.raceAmount else 0f, cargo.amount(k.cargo, a.count), colour = com.rm.interchange.map.companyColour(a.company))
+                }
+                if (me >= 0 && k.racers.none { it.company == me }) BigButton(stringResource(Res.string.contract_join), glyph = Glyph.Flag) { send(Command.AcceptContract(me, k.id)) }
             }
         }
         if (mine.isNotEmpty()) Head(stringResource(Res.string.contracts_yours))

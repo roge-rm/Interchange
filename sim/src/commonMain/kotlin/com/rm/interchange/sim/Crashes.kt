@@ -43,6 +43,7 @@ internal fun World.crashed(tile: Int, hit: List<Pair<CrashVehicle, Carrier>>) {
     val drop = if (log.list.size >= CRASHES_MOST) 1 else 0
     crashes = CrashLog(log.first + drop, log.list.drop(drop) + Crash(hit.map { it.first }, tile, nearestTown(tile), lost))
     tell(News.CRASH, crashes.first + crashes.list.size - 1)
+    if (hit.size > 1) feelCrash(hit.map { it.first.owner }, crashes.list.last().town)
 }
 
 /** The crash news [about] tells of, as [News.about] has it, or null if it's no longer kept. */

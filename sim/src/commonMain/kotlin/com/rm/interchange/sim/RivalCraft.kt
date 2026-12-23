@@ -114,6 +114,7 @@ internal fun World.shipJob(r: Rival, c: Company, payback: Int): ShipJob? {
     val home = towns.getOrNull(r.home) ?: return null
     val served = r.routes.filter { it.ship }.map { keyOf(it) }.toSet()
     val most = SHIP_MAX * (2 + r.far) / 3
+    val leaning = leaningOf(r)
     class Pick(val p: ShipPick, val score: Long)
     val picks = ArrayList<Pick>()
     val sitesOf = HashMap<Int, List<Int>>()
@@ -147,7 +148,7 @@ internal fun World.shipJob(r: Rival, c: Company, payback: Int): ShipJob? {
             }
             if (to == null) continue
             val score = month.toLong() * 1000 / (best / 2 + fromHome / 2 + 5) * (if (r.freight) 2 else 1)
-            picks += Pick(pick(ind.id, to.id, cg, false, sites(ind), sites(to)), score)
+            picks += Pick(pick(ind.id, to.id, cg, false, sites(ind), sites(to)), leaning?.industry(score, to.id) ?: score)
         }
     }
     if (bestShip(Cargo.PASSENGERS) != null) {
@@ -168,7 +169,7 @@ internal fun World.shipJob(r: Rival, c: Company, payback: Int): ShipJob? {
                 if (sites(t1).isEmpty() || sites(t2).isEmpty()) continue
                 val score = minOf(t1.population, t2.population).toLong() * 1000 / (d / 2 + fromHome / 2 + 5) * (if (r.freight) 1 else 2)
                 val (a, b) = if (t1.id < t2.id) t1 to t2 else t2 to t1
-                picks += Pick(pick(a.id, b.id, Cargo.PASSENGERS, true, sites(a), sites(b)), score)
+                picks += Pick(pick(a.id, b.id, Cargo.PASSENGERS, true, sites(a), sites(b)), leaning?.towns(score, a.id, b.id) ?: score)
             }
         }
     }
@@ -443,6 +444,7 @@ internal fun World.newAirRoute(r: Rival, c: Company, payback: Int): Tried {
     if (kinds.isEmpty()) return Tried.CANT
     val reachMost = homeReach(c)
     val home = towns.getOrNull(r.home) ?: return Tried.CANT
+    val leaning = leaningOf(r)
     val served = r.routes.filter { it.air }.map { keyOf(it) }.toSet()
     val least = AIR_MIN * (2 + r.far) / 3
     class Pair2(val t1: Town, val t2: Town, val d: Int, val score: Long)
@@ -459,7 +461,8 @@ internal fun World.newAirRoute(r: Rival, c: Company, payback: Int): Tried {
             val key = airKey(t1.id, t2.id)
             if (key in served || triedLately(r, key) || airportNear(c.id, t1) && airportNear(c.id, t2)) continue
             val score = minOf(t1.population, t2.population).toLong() * minOf(d, AIR_BEST) * 100 / (fromHome + 10)
-            pairs += Pair2(t1, t2, d, if (onOffer(Cargo.PASSENGERS, t1.id, t2.id, true)) score * 2 else score)
+            val worth = if (onOffer(Cargo.PASSENGERS, t1.id, t2.id, true)) score * 2 else score
+            pairs += Pair2(t1, t2, d, leaning?.towns(worth, t1.id, t2.id) ?: worth)
         }
     }
     pairs.sortWith(compareByDescending<Pair2> { it.score }.thenBy { minOf(it.t1.id, it.t2.id) }.thenBy { maxOf(it.t1.id, it.t2.id) })

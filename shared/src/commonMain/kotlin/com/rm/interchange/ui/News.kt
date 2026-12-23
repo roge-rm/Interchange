@@ -28,6 +28,7 @@ import com.rm.interchange.sim.Crash
 import com.rm.interchange.sim.Goal
 import com.rm.interchange.sim.Industry
 import com.rm.interchange.sim.News
+import com.rm.interchange.sim.RivalMove
 import com.rm.interchange.sim.RoadVehicle
 import com.rm.interchange.sim.Ship
 import com.rm.interchange.sim.StopKind
@@ -45,6 +46,7 @@ import com.rm.interchange.sim.refKind
 import com.rm.interchange.sim.vehicleRef
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
 
 /** How long a piece of news shows, in milliseconds. */
@@ -132,7 +134,7 @@ private fun goToStop(world: World, view: WorldView?, s: Stopped, cards: GameCard
             goToNews(world, view, n, cards)
             if (s.kind == StopKind.Contracts) windows.open(Win.Contracts)
             if (s.kind == StopKind.Goals) windows.open(Win.Goals)
-            if (s.kind == StopKind.Companies) windows.open(Win.Companies)
+            if (s.kind == StopKind.Companies && n.kind != News.GRUDGE && n.kind != News.RIVAL_MOVE) windows.open(Win.Companies)
             if (s.kind == StopKind.Subsidies) windows.open(Win.Subsidies)
         }
     }
@@ -149,14 +151,20 @@ private fun goToNews(world: World, view: WorldView?, n: News, cards: GameCards) 
         else -> null
     }?.let { vehicleRefPlace(view, it) }?.let { cards.show(it) }
     if (n.kind == News.SUBSIDY_OFFERED || n.kind == News.SUBSIDY_AWARDED) subsidyStart(world, n.about).let { (x, y) -> cards.go(x, y) }
-    if (n.kind in News.CONTRACT_OFFERED..News.CONTRACT_DONE) contractMapPlace(world, n.about)?.let { (x, y) -> cards.go(x, y) }
+    if (n.kind in News.CONTRACT_OFFERED..News.CONTRACT_DONE || n.kind == News.RACE_WON || n.kind == News.RACE_NOBODY) contractMapPlace(world, n.about)?.let { (x, y) -> cards.go(x, y) }
     if (n.kind == News.GOAL_MET || n.kind == News.GOAL_FAILED) goalPlace(world, n.about)?.let { (x, y) -> cards.go(x, y) }
     if (n.kind == News.WASHOUT || n.kind == News.FIRE || n.kind == News.AVALANCHE || n.kind == News.BIG_FIRE || n.kind == News.FLOOD) cards.go(n.about % world.width + 0.5f, n.about / world.width + 0.5f)
     if (n.kind == News.MILESTONE) cards.windows.open(Win.Milestones)
+    if (n.kind == News.GRUDGE) cards.windows.open(OwnerPane(n.about and 255))
+    if (n.kind == News.RIVAL_MOVE) movePlace(world, n.about)?.let { (x, y) -> cards.go(x, y) }
     if (n.kind == News.DECADE) cards.windows.open(DecadePane(n.about))
     if (News.isWarning(n.kind)) warnPlace(world, n.about)?.let { (x, y) -> cards.go(x, y) }
     if (n.kind == News.CRASH) world.crashFor(n.about)?.let { k -> cards.go(k.tile % world.width + 0.5f, k.tile / world.width + 0.5f) }
 }
+
+/** Where a rival opened what [about] tells of, or null if the station's gone. */
+internal fun movePlace(world: World, about: Int): Pair<Float, Float>? =
+    world.stations.getOrNull(RivalMove.station(about))?.let { it.signX + 0.5f to it.signY + 0.5f }
 
 /** The company a piece of news is about, if it's about one: for one bought, the buyer. */
 internal fun newsCompany(world: World, n: News): com.rm.interchange.sim.Company? = when (n.kind) {
@@ -164,7 +172,8 @@ internal fun newsCompany(world: World, n: News): com.rm.interchange.sim.Company?
     News.COMPANY_BOUGHT -> world.companies.getOrNull(n.about shr 8)
     News.SUBSIDY_AWARDED -> world.companies.getOrNull(world.subsidies.getOrNull(n.about)?.company ?: -1)
     News.GOAL_MET -> world.companies.getOrNull(world.goals.getOrNull(n.about)?.by ?: -1)
-    in News.CONTRACT_MET..News.CONTRACT_DONE -> world.companies.getOrNull(world.contracts.getOrNull(n.about)?.company ?: -1)
+    News.GRUDGE, News.RIVAL_MOVE -> world.companies.getOrNull(n.about and 255)
+    in News.CONTRACT_MET..News.CONTRACT_DONE, News.RACE_WON -> world.companies.getOrNull(world.contracts.getOrNull(n.about)?.company ?: -1)
     News.CRASH -> world.companies.getOrNull(world.crashFor(n.about)?.vehicles?.firstOrNull()?.owner ?: -1)
     else -> null
 }
@@ -218,12 +227,38 @@ internal fun newsText(world: World, n: News): String {
         if (n.kind != News.CONTRACT_OFFERED && k.company != me) return ""
         val text = contractText(world, k)
         return when (n.kind) {
-            News.CONTRACT_OFFERED -> stringResource(Res.string.news_contract_offered, text)
+            News.CONTRACT_OFFERED -> racersText(world, k, me).let { if (it.isEmpty()) stringResource(Res.string.news_contract_offered, text) else stringResource(Res.string.news_contract_offered_after, text, it) }
             News.CONTRACT_MET -> stringResource(Res.string.news_contract_met, text)
             News.CONTRACT_MISSED -> stringResource(Res.string.news_contract_missed, text)
             News.CONTRACT_FAILED -> stringResource(Res.string.news_contract_failed, text, money(k.penalty))
             else -> stringResource(Res.string.news_contract_done, text)
         }
+    }
+    if (n.kind == News.RACE_WON || n.kind == News.RACE_NOBODY) {
+        val k = world.contractView(n.about) ?: return ""
+        val text = contractText(world, k)
+        val mine = k.racers.any { it.company == me }
+        return when {
+            n.kind == News.RACE_NOBODY -> if (mine) stringResource(Res.string.news_race_nobody, text) else ""
+            k.racers.size < 2 -> if (k.company == me) stringResource(Res.string.news_race_left, text) else stringResource(Res.string.news_contract_taken, ownerOf(world, k.company), text)
+            k.company == me -> stringResource(Res.string.news_race_yours, racersText(world, k, me), text)
+            mine -> stringResource(Res.string.news_race_lost, ownerOf(world, k.company), text)
+            else -> stringResource(Res.string.news_race_won, ownerOf(world, k.company), text)
+        }
+    }
+    if (n.kind == News.GRUDGE) {
+        val reason = stringArrayResource(Res.array.feeling_reasons).getOrElse(n.about shr 16) { "" }
+        val against = n.about shr 8 and 255
+        return if (against == me) stringResource(Res.string.news_grudge_you, ownerOf(world, n.about and 255), reason)
+        else stringResource(Res.string.news_grudge, ownerOf(world, n.about and 255), world.companies.getOrNull(against)?.name ?: "", reason)
+    }
+    if (n.kind == News.RIVAL_MOVE) {
+        val at = world.stations.getOrNull(RivalMove.station(n.about)) ?: return ""
+        val town = world.towns.getOrNull(world.nearestTown(at.signY * world.width + at.signX))?.name ?: return ""
+        return stringResource(
+            when (RivalMove.kind(n.about)) { RivalMove.RAIL -> Res.string.news_move_rail; RivalMove.SHIP -> Res.string.news_move_ship; else -> Res.string.news_move_air },
+            ownerOf(world, RivalMove.company(n.about)), town,
+        )
     }
     if (n.kind == News.FUEL_SHOCK) return stringResource(Res.string.news_fuel_shock, com.rm.interchange.sim.EraCosts.SHOCKS.getOrElse(n.about) { 0 })
     if (n.kind == News.SCENARIO_WON || n.kind == News.SCENARIO_LOST) {

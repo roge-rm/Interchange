@@ -59,7 +59,11 @@ class RivalRun {
             val rs = done.filter { it.first.level == v }.flatMap { it.second.last().rivals }
             "${names[v]} ${rs.sumOf { it.open[2] }} railways, ${rs.sumOf { it.trains }} trains, ${rs.sumOf { it.loops }} loops, ${rs.sumOf { it.feeders }} feeders"
         })
-        out.append(".\n\n## Runs\n\n")
+        out.append(".\n\n")
+        fun sum(k: Int, f: (Result) -> IntArray) = done.sumOf { f(it.second)[k] }
+        out.append("Contracts over all runs: ${sum(0) { it.contracts }} offered, ${sum(1) { it.contracts }} with a rival after them, ${sum(2) { it.contracts }} raced for, ")
+        out.append("${sum(3) { it.contracts }} taken by rivals, ${sum(4) { it.contracts }} seen through, ${sum(5) { it.contracts }} failed. ")
+        out.append("News: ${sum(0) { it.news }} grudges, ${sum(1) { it.news }} moves, ${sum(2) { it.news }} races won.\n\n## Runs\n\n")
         for ((j, r) in done) {
             out.append("### ${names[j.level]}, ${j.start}, day length ${j.length}, seed ${j.seed}\n\n")
             out.append("| year | rival | style | open | given up | trains | loops | feeders | vehicles | money | loan | value | profit | tried | status |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
@@ -85,7 +89,7 @@ class RivalRun {
 
     class Mark(val year: Int, val rivals: List<Snap>)
 
-    class Result(val marks: List<Mark>) {
+    class Result(val marks: List<Mark>, val contracts: IntArray = IntArray(0), val news: IntArray = IntArray(0)) {
         fun last() = marks.last()
     }
 
@@ -141,7 +145,12 @@ class RivalRun {
                 else if (w.tick % w.dayTicks == 0L) count()
             }
             if (marks.last().year != end) marks += lookAll()
-            return Result(marks)
+            val taken = w.contracts.filter { it.company > 0 }
+            return Result(
+                marks,
+                intArrayOf(w.contracts.size, w.contracts.count { it.racers.isNotEmpty() }, w.contracts.count { it.racers.size > 1 }, taken.size, taken.count { it.status == Contract.DONE }, taken.count { it.status == Contract.FAILED }),
+                intArrayOf(News.GRUDGE, News.RIVAL_MOVE, News.RACE_WON).map { kind -> w.chronicle.count { it.kind == kind } }.toIntArray(),
+            )
         }
     }
 }

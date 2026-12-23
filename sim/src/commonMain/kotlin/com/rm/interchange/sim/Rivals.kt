@@ -44,6 +44,8 @@ class Rival(val company: Int, val home: Int) {
     var borrow = 2
     var far = 1
     var freight = false
+    /** How its owner feels about each other company. */
+    val feelings = Feelings()
 
     /** Whether its style or ways differ from a rival's before styles, so they count in the checksum. */
     internal val styled get() = style != RivalStyle.GENERAL || borrow != 2 || far != 1 || freight
@@ -156,7 +158,7 @@ internal fun World.startRivals(n: Int, styled: Boolean = true) {
             rv.far = rng.below(3)
             rv.freight = rng.below(2) == 1
         }
-        companies += Company(id, rivalName(home, id, rv.style), Prices.startMoney(startYear)).also { it.autorenew = true; giveInsignia(it) }
+        companies += Company(id, rivalName(home, id, rv.style), Prices.startMoney(startYear)).also { it.autorenew = true; giveInsignia(it); it.owner = ownerName(id, home.id) }
         rivals += rv
     }
 }
@@ -287,7 +289,7 @@ private fun World.open(r: Rival, c: Company, opens: Int, from: Int = 0, running:
                 }
             }
             if (tried == Tried.POOR) return
-            if (tried == Tried.BUILT) { done = true; break }
+            if (tried == Tried.BUILT) { tellOfMove(r); done = true; break }
         }
         if (!done) return
         ran = -1
@@ -312,6 +314,7 @@ internal fun World.railJobs() {
     job.left = railTickStates
     val t = runRailJob(r, c, job) ?: return
     r.job = null
+    if (t == Tried.BUILT) tellOfMove(r)
     when (t) {
         Tried.BUILT -> open(r, c, job.opensLeft)
         Tried.CANT -> open(r, c, job.opensLeft + 1, job.from, job.running)
@@ -335,6 +338,7 @@ internal fun World.shipJobs() {
     job.left = shipTickStates
     val t = runShipJob(r, c, job) ?: return
     r.shipJob = null
+    if (t == Tried.BUILT) tellOfMove(r)
     when (t) {
         Tried.BUILT -> open(r, c, job.opensLeft)
         Tried.CANT -> open(r, c, job.opensLeft + 1, job.from, job.running)
@@ -713,7 +717,7 @@ private fun World.townWork(r: Rival, c: Company) {
     fun near(t: Town, owner: Int, stops: Boolean = false) = stations.any {
         it != null && it.owner == owner && !it.waypoint && (!stops || it.stops.isNotEmpty()) && chebyshev(it.signX, it.signY, t.x, t.y) <= TOWN_AREA / 2
     }
-    if (level == RivalLevel.HARD) {
+    if (level == RivalLevel.HARD && r.feelings.feel[0] < RESPECT) {
         // Shutting the player out of a town both run in, or holding up the player's buses where it has none of its own.
         for (t in towns) if (near(t, 0) && near(t, c.id) && go(t, TownActions.EXCLUSIVE)) return
         for (t in towns) if (near(t, 0, stops = true) && !near(t, c.id, stops = true) && go(t, TownActions.ROAD_WORKS)) return
@@ -784,7 +788,8 @@ internal fun World.growRoute(c: Company, route: RivalRoute) {
     if (lastYear <= 0 && (workedThisYear() < FEW_MONTHS || thisYear <= 0)) return
     val model = bestModel(route.cargo, stationsApart(a, b)) ?: return
     val waiting = maxOf(a.waiting(route.cargo), b.waiting(route.cargo))
-    if (waiting < (model.capacity * 3 / 2).coerceAtLeast(10)) return
+    // A load is enough on a route with a contract to meet.
+    if (waiting < (if (underContract(c.id, route)) model.capacity else model.capacity * 3 / 2).coerceAtLeast(10)) return
     if (!afford(c, price(model.cost) * 2)) return
     buyAndStart(c, route, model)
 }
@@ -848,6 +853,7 @@ internal fun World.newRoute(r: Rival, c: Company, payback: Int = ROAD_PAYBACK[le
     val model = bestModel(Cargo.PASSENGERS) ?: return Tried.CANT
     val home = towns.getOrNull(r.home) ?: return Tried.CANT
     val served = r.routes.map { pairKey(it.townA, it.townB) }.toSet()
+    val leaning = leaningOf(r)
     val pairs = ArrayList<Triple<Town, Town, Long>>()
     for (t1 in towns) {
         if (t1.population < MIN_TOWN || reach(r, home, t1.x, t1.y) > far) continue
@@ -862,7 +868,8 @@ internal fun World.newRoute(r: Rival, c: Company, payback: Int = ROAD_PAYBACK[le
             // Bigger towns, closer together, nearer home or its stations.
             val score = minOf(t1.population, t2.population).toLong() * 1000 / (d + reach(r, home, t1.x, t1.y) / 2 + 5)
             // A subsidy on offer makes it worth twice as much.
-            pairs += Triple(t1, t2, if (onOffer(Cargo.PASSENGERS, t1.id, t2.id, true)) score * 2 else score)
+            val worth = if (onOffer(Cargo.PASSENGERS, t1.id, t2.id, true)) score * 2 else score
+            pairs += Triple(t1, t2, leaning?.towns(worth, t1.id, t2.id) ?: worth)
         }
     }
     pairs.sortWith(compareByDescending<Triple<Town, Town, Long>> { it.third }.thenBy { it.first.id }.thenBy { it.second.id })
@@ -883,6 +890,8 @@ internal fun World.newFreightRoute(r: Rival, c: Company, payback: Int = ROAD_PAY
     val far = homeReach(c)
     val home = towns.getOrNull(r.home) ?: return Tried.CANT
     val served = r.routes.filter { it.freight }.map { it.townA to it.cargo }.toSet()
+    val leaning = leaningOf(r)
+    val aims = IntArray(cargoCount) { aimedAt(r, it) }
     class Pick(val from: Industry, val to: Industry, val cargo: Int, val model: Engine, val score: Long)
     val picks = ArrayList<Pick>()
     for (ind in industries) {
@@ -901,15 +910,19 @@ internal fun World.newFreightRoute(r: Rival, c: Company, payback: Int = ROAD_PAY
                 if (o.closed || o.closing > 0 || o.id == ind.id || !roster.industries[o.kind].takes(cg)) continue
                 val (ox, oy) = middle(o)
                 val d = chebyshev(cx, cy, ox, oy)
-                if (d < MIN_APART || d > MAX_APART || d >= best || triedLately(r, freightKey(ind.id, o.id, cg))) continue
+                val aimed = o.id == aims[cg]
+                if (d < MIN_APART || d > MAX_APART || d >= best && !aimed || triedLately(r, freightKey(ind.id, o.id, cg))) continue
                 to = o
                 best = d
+                // One it's after a contract for is taken over a nearer one.
+                if (aimed) break
             }
             if (to == null) continue
             val (ox, oy) = middle(to)
             if (townRefuses(c, cx, cy) || townRefuses(c, ox, oy)) continue
             val score = month.toLong() * 1000 / (best + reach(r, home, cx, cy) / 2 + 5)
-            picks += Pick(ind, to, cg, model, if (onOffer(cg, ind.id, to.id, false)) score * 2 else score)
+            val worth = if (onOffer(cg, ind.id, to.id, false) || to.id == aims[cg]) score * 2 else score
+            picks += Pick(ind, to, cg, model, leaning?.industry(worth, to.id) ?: worth)
         }
     }
     picks.sortWith(compareByDescending<Pick> { it.score }.thenBy { it.from.id }.thenBy { it.cargo })
@@ -938,6 +951,7 @@ private fun World.railJob(r: Rival, c: Company, payback: Int): RailJob? {
     val far = homeReach(c)
     val home = towns.getOrNull(r.home) ?: return null
     val served = r.routes.filter { it.rail }.map { keyOf(it) }.toSet()
+    val leaning = leaningOf(r)
     // Its own trucks at an industry would take half of what a train waits for.
     val trucked = r.routes.filter { it.freight }.map { it.townA to it.cargo }.toSet()
     class Pick(val from: Int, val to: Int, val cargo: Int, val load: Int, val sa: RailSite, val sb: RailSite, val score: Long)
@@ -954,15 +968,19 @@ private fun World.railJob(r: Rival, c: Company, payback: Int): RailJob? {
         for (cg in 0 until cargoCount) {
             val month = kind.produces[cg] * ind.level / 16
             if (month < RAIL_LEAST || (ind.id to cg) in trucked || servedByOthers(ind, cg, c.id) || !carries(cg)) continue
+            val aim = aimedAt(r, cg)
             var to: Industry? = null
             var best = Int.MAX_VALUE
             for (o in industries) {
                 if (o.closed || o.id == ind.id || !roster.industries[o.kind].takes(cg)) continue
                 val (ox, oy) = middle(o)
                 val d = chebyshev(cx, cy, ox, oy)
-                if (d < RAIL_MIN || d > RAIL_MAX || d >= best) continue
+                val aimed = o.id == aim
+                if (d < RAIL_MIN || d > RAIL_MAX || d >= best && !aimed) continue
                 to = o
                 best = d
+                // One it's after a contract for is taken over a nearer one.
+                if (aimed) break
             }
             if (to == null) continue
             val key = railKey(ind.id, to.id, cg)
@@ -970,7 +988,8 @@ private fun World.railJob(r: Rival, c: Company, payback: Int): RailJob? {
             val (ox, oy) = middle(to)
             if (townRefuses(c, cx, cy) || townRefuses(c, ox, oy)) continue
             // About what it'll get in a month: its station's rating takes a share and the weather some more.
-            picks += Pick(ind.id, to.id, cg, month / 2, railSite(ind, ox, oy), railSite(to, cx, cy), month.toLong() * minOf(best, RAIL_BEST) * 100 / (fromHome + 10))
+            picks += Pick(ind.id, to.id, cg, month / 2, railSite(ind, ox, oy), railSite(to, cx, cy),
+                (month.toLong() * minOf(best, RAIL_BEST) * 100 / (fromHome + 10)).let { s -> if (to.id == aim) s * 2 else s }.let { leaning?.industry(it, to.id) ?: it })
         }
     }
     for (t1 in towns) {
@@ -987,7 +1006,7 @@ private fun World.railJob(r: Rival, c: Company, payback: Int): RailJob? {
             if (townRefuses(c, t1.x, t1.y) || townRefuses(c, t2.x, t2.y) || leaveAlone(t1) || leaveAlone(t2)) continue
             // Its load comes from the people its stations reach, worked out where they go.
             picks += Pick(minOf(t1.id, t2.id), maxOf(t1.id, t2.id), Cargo.PASSENGERS, 0, railSite(t1, t2.x, t2.y), railSite(t2, t1.x, t1.y),
-                minOf(t1.population, t2.population).toLong() * minOf(d, RAIL_BEST) * 100 / (fromHome + 10))
+                (minOf(t1.population, t2.population).toLong() * minOf(d, RAIL_BEST) * 100 / (fromHome + 10)).let { leaning?.towns(it, t1.id, t2.id) ?: it })
         }
     }
     picks.sortWith(compareByDescending<Pick> { it.score }.thenBy { it.from }.thenBy { it.to }.thenBy { it.cargo })
@@ -1707,7 +1726,7 @@ internal class LongHeap {
 
 /** How far apart, in tiles, the ends of a railway are; past [RAIL_BEST] a longer one isn't worth more to it. */
 internal const val RAIL_MIN = 16
-private const val RAIL_MAX = 128
+internal const val RAIL_MAX = 128
 private const val RAIL_BEST = 40
 /** Industries making less a month than this aren't worth a railway. */
 internal const val RAIL_LEAST = 60
@@ -1741,7 +1760,7 @@ private const val MAX_PER_ROUTE = 6
 internal const val MIN_TOWN = 60
 /** How far apart, in tiles, towns on a route are, and how far from home the nearer is. */
 internal const val MIN_APART = 6
-private const val MAX_APART = 36
+internal const val MAX_APART = 36
 internal const val HOME_REACH = 48
 /** Tiles more a hard rival looks, and a rival for each loan limit in hand past the first. */
 internal const val HARD_REACH = 16

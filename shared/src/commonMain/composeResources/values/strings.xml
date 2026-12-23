@@ -1328,4 +1328,59 @@
     <string name="milestone_ten_times">Worth %1$s times the starting money</string>
     <string name="milestone_top_company">First in rank at the end of a year</string>
     <string name="milestone_century">%1$s years in business</string>
+    <string name="owner_of">%1$s of %2$s</string>
+    <string name="column_owner">Owner</string>
+    <string name="column_feels">Feeling</string>
+    <string name="owner_feels">Feels about</string>
+    <string name="feeling_why">Because of %1$s</string>
+    <string name="feeling_why_place">%1$s: %2$s</string>
+    <string name="owner_general">Runs buses, trucks and trains, whatever pays.</string>
+    <string name="owner_hauler">Carries freight by truck and rail, and leaves people to others.</string>
+    <string name="owner_shipping">Runs ships, people before freight, and trucks where there's no water.</string>
+    <string name="owner_shipping_freight">Runs ships, freight before people, and trucks where there's no water.</string>
+    <string name="owner_airline">Flies people between the bigger towns.</string>
+    <string name="owner_airline_mail">Flies people and mail between the bigger towns.</string>
+    <string name="owner_has_contract">Has this contract</string>
+    <string name="owner_after_contract">After this contract</string>
+    <string name="contracts_races">Races</string>
+    <string name="contract_after">Also after it: %1$s</string>
+    <string name="contract_join">Join the race</string>
+    <string name="contract_race_pays">Pays %1$s</string>
+    <string name="contract_race_first">First to bring %1$s, to the end of %2$s</string>
+    <string name="news_contract_offered_after">Contract offered: %1$s. %2$s is after it</string>
+    <string name="news_race_yours">You won the race against %1$s: %2$s</string>
+    <string name="news_race_left">Nobody else is in the race, the contract is yours: %1$s</string>
+    <string name="news_race_lost">%1$s beat you to a contract: %2$s</string>
+    <string name="news_race_won">%1$s won the race for a contract: %2$s</string>
+    <string name="news_contract_taken">%1$s took a contract: %2$s</string>
+    <string name="news_race_nobody">Nobody won the race: %1$s</string>
+    <string name="news_grudge">%1$s holds a grudge against %2$s over %3$s</string>
+    <string name="news_grudge_you">%1$s holds a grudge against you over %2$s</string>
+    <string name="news_move_rail">%1$s opened a railway at %2$s</string>
+    <string name="news_move_ship">%1$s opened a ship line at %2$s</string>
+    <string name="news_move_air">%1$s opened an air route from %2$s</string>
+    <string-array name="feelings">
+        <item>Grudge</item>
+        <item>Cool</item>
+        <item>Neutral</item>
+        <item>Friendly</item>
+        <item>Respect</item>
+    </string-array>
+    <string-array name="feeling_reasons">
+        <item></item>
+        <item>a lost contract</item>
+        <item>sharing towns</item>
+        <item>sharing industries</item>
+        <item>vehicles on its roads</item>
+        <item>a crash</item>
+        <item>a company bought out</item>
+        <item>roads it can use</item>
+        <item>fees paid for its track</item>
+        <item>a contract seen through</item>
+    </string-array>
+    <string-array name="owner_borrows">
+        <item>Careful about borrowing.</item>
+        <item>Borrows when it suits.</item>
+        <item>Borrows as much as it can.</item>
+    </string-array>
 </resources>

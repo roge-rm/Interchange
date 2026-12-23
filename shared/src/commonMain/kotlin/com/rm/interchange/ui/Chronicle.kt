@@ -34,6 +34,7 @@ private val HEADLINES = setOf(
     News.INDUSTRY_OPENS, News.INDUSTRY_CLOSES, News.INDUSTRY_CLOSING, News.WASHOUT, News.FIRE, News.AVALANCHE, News.BIG_FIRE, News.FLOOD, News.CLIMATE_DECADE, News.SUBSIDY_AWARDED,
     News.COMPANY_FOR_SALE, News.COMPANY_BOUGHT, News.COMPANY_BANKRUPT, News.COMPANY_RESTARTED, News.NEW_VEHICLE,
     News.GOAL_MET, News.GOAL_FAILED, News.CONTRACT_FAILED, News.FUEL_SHOCK, News.SCENARIO_WON, News.SCENARIO_LOST, News.CRASH, News.MILESTONE,
+    News.RACE_WON, News.GRUDGE,
 )
 
 /** The most months the chronicle shows at once, newest first. */
@@ -104,6 +105,7 @@ fun ChronicleWindow(world: World, onGo: (Float, Float) -> Unit, onClose: () -> U
 /** News about a company itself, shown with its insignia for a bullet. */
 private val COMPANY_NEWS = setOf(
     News.COMPANY_TROUBLE, News.COMPANY_FOR_SALE, News.COMPANY_BOUGHT, News.COMPANY_BANKRUPT, News.COMPANY_RESTARTED, News.COMPANY_STARTED,
+    News.RACE_WON, News.GRUDGE, News.RIVAL_MOVE,
 )
 
 /** The bullet for story [t], by its kind. */
@@ -133,7 +135,7 @@ private fun storyGlyph(world: World, t: Story): Glyph = when (t.kind) {
         else -> Glyph.Rail
     }
     News.GOAL_MET, News.GOAL_FAILED -> world.goals.getOrNull(t.about)?.let { goalGlyph(it.kind) } ?: Glyph.Flag
-    in News.CONTRACT_OFFERED..News.CONTRACT_DONE -> Glyph.Package
+    in News.CONTRACT_OFFERED..News.CONTRACT_DONE, News.RACE_NOBODY -> Glyph.Package
     News.FUEL_SHOCK -> Glyph.Fire
     News.SCENARIO_WON, News.MILESTONE -> Glyph.Trophy
     News.DECADE -> Glyph.Calendar
@@ -152,7 +154,8 @@ private fun storyPlace(world: World, t: Story): Pair<Float, Float>? = when (t.ki
     News.WARN_SNOW, News.WARN_ICE, News.WARN_STORM, News.WARN_COLD, News.WARN_FIRE, News.WARN_FLOOD, News.WARN_THAW -> warnPlace(world, t.about)
     News.SUBSIDY_OFFERED, News.SUBSIDY_AWARDED -> subsidyStart(world, t.about)
     News.GOAL_MET, News.GOAL_FAILED -> goalPlace(world, t.about)
-    in News.CONTRACT_OFFERED..News.CONTRACT_DONE -> contractMapPlace(world, t.about)
+    News.RIVAL_MOVE -> movePlace(world, t.about)
+    in News.CONTRACT_OFFERED..News.CONTRACT_DONE, News.RACE_WON, News.RACE_NOBODY -> contractMapPlace(world, t.about)
     News.CRASH -> world.crashFor(t.about)?.let { it.tile % world.width + 0.5f to it.tile / world.width + 0.5f }
     else -> null
 }

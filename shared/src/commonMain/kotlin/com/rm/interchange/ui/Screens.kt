@@ -72,6 +72,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -1136,10 +1137,12 @@ private fun MoneyGraph(history: List<LongArray>, modifier: Modifier) {
 private class CompanyRow(
     val company: com.rm.interchange.sim.Company, val worth: Long, val vehicles: Int, val stations: Int, val home: com.rm.interchange.sim.Town?,
     val rank: Int, val years: List<com.rm.interchange.sim.YearRow>, val style: Int, val takeover: Boolean, val forSale: Boolean, val takeoverPrice: Long, val salePrice: Long,
+    /** Its owner, and how they feel about the company played here and why, as in [com.rm.interchange.sim.FeelingView]. */
+    val owner: String, val feeling: com.rm.interchange.sim.FeelingView?,
 )
 
 /** Best first, by what each is worth, those gone at the end. */
-private fun companyRows(world: World): List<CompanyRow> = world.companies.map { co ->
+private fun companyRows(world: World, me: Int): List<CompanyRow> = world.companies.map { co ->
     val rival = world.rivals.firstOrNull { it.company == co.id }
     CompanyRow(
         co, world.worth[co.id],
@@ -1148,6 +1151,7 @@ private fun companyRows(world: World): List<CompanyRow> = world.companies.map { 
         world.stations.count { it != null && it.owner == co.id && !it.waypoint },
         rival?.let { world.towns.getOrNull(it.home) }, if (co.gone) 0 else world.rankOf(co.id), co.record.years.toList(), rival?.style ?: 0,
         world.canTakeOver(co), world.forSale(co), world.takeoverPrice(co), world.salePrice(co),
+        if (co.gone) "" else co.owner, if (co.gone) null else rival?.feelings?.takeIf { me in it.feel.indices }?.let { com.rm.interchange.sim.FeelingView(me, it.feel[me], it.why[me], it.about[me]) },
     )
 }.sortedWith(compareBy<CompanyRow> { it.company.gone }.thenByDescending { it.worth }.thenBy { it.company.id })
 
@@ -1161,22 +1165,22 @@ internal fun <T> List<T>.steady(): List<T> = ArrayList<T>(size).also { out -> fo
  * to a rival's home town. The player's own company can be renamed at the top.
  */
 @Composable
-fun CompaniesWindow(runner: com.rm.interchange.server.GameThread, world: World, settings: Settings, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onInsignia: () -> Unit, onMilestones: () -> Unit, onClose: () -> Unit) {
+fun CompaniesWindow(runner: com.rm.interchange.server.GameThread, world: World, settings: Settings, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onInsignia: () -> Unit, onMilestones: () -> Unit, onOwner: (Int) -> Unit, onClose: () -> Unit) {
     val me = LocalCompany.current
     val stays = LocalFrame.current != null
     val c = LocalColors.current
     // Counted on the game thread, as its lists change while the window's open.
-    val rows by produceState(emptyList<CompanyRow>(), runner, world) {
+    val rows by produceState(emptyList<CompanyRow>(), runner, world, me) {
         var seen: Any? = null
         while (true) {
             if (value.isEmpty() || runner.view !== seen) {
                 seen = runner.view
-                value = mapRead(runner, ::companyRows)
+                value = mapRead(runner) { companyRows(it, me) }
             }
             kotlinx.coroutines.delay(1_000)
         }
     }
-    if (stays) return CompanyTable(world, rows, settings, onGo, send, onInsignia, onMilestones, onClose)
+    if (stays) return CompanyTable(world, rows, settings, onGo, send, onInsignia, onMilestones, onOwner, onClose)
     Window(stringResource(Res.string.companies), onClose, Glyph.Briefcase) {
         world.companies.getOrNull(me)?.takeIf { !it.gone }?.let { own -> RenameCompany(world, own, send) }
         val mine = world.companies.getOrNull(me)?.money ?: 0L
@@ -1215,11 +1219,12 @@ fun CompaniesWindow(runner: com.rm.interchange.server.GameThread, world: World, 
                         least = 100.dp,
                     )
                     val own = co.id == me
-                    if (own || forSale || takeover) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(KitSpace.Gap, Alignment.End)) {
+                    if (own || forSale || takeover || row.owner.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(KitSpace.Gap, Alignment.End)) {
                         if (own) {
                             ActionButton(stringResource(Res.string.milestones), onClick = onMilestones)
                             ActionButton(stringResource(Res.string.insignia), onClick = onInsignia)
                         }
+                        if (row.owner.isNotEmpty()) ActionButton(row.owner) { onOwner(co.id) }
                         if (forSale || takeover) {
                             var sure by remember(co.id) { mutableStateOf(false) }
                             // A takeover asks again before paying.
@@ -1241,7 +1246,7 @@ fun CompaniesWindow(runner: com.rm.interchange.server.GameThread, world: World, 
 
 /** The companies as a table on desktop, with what can be bought at the end of its line. */
 @Composable
-private fun CompanyTable(world: World, rows: List<CompanyRow>, settings: Settings, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onInsignia: () -> Unit, onMilestones: () -> Unit, onClose: () -> Unit) {
+private fun CompanyTable(world: World, rows: List<CompanyRow>, settings: Settings, onGo: (Float, Float) -> Unit, send: (com.rm.interchange.sim.Command) -> Unit, onInsignia: () -> Unit, onMilestones: () -> Unit, onOwner: (Int) -> Unit, onClose: () -> Unit) {
     val me = LocalCompany.current
     val c = LocalColors.current
     val mine = world.companies.getOrNull(me)?.money ?: 0L
@@ -1251,13 +1256,19 @@ private fun CompanyTable(world: World, rows: List<CompanyRow>, settings: Setting
     var sure by remember { mutableIntStateOf(-1) }
     val columns = listOfNotNull<TableColumn<CompanyRow>>(
         TableColumn("rank", stringResource(Res.string.rank), 44.dp, end = true, value = { r -> r.rank.takeIf { !r.company.gone } }) { if (!it.company.gone) Cell(it.rank.toString(), end = true) },
-        TableColumn("name", stringResource(Res.string.column_name), 150.dp, 2f, value = { it.company.name.lowercase() }) {
+        TableColumn("name", stringResource(Res.string.column_name), 130.dp, 2f, value = { it.company.name.lowercase() }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Badge(Glyph.Home, if (it.company.gone) null else com.rm.interchange.map.companyColour(it.company.id), it.company.insignia, 24.dp)
                 Cell(it.company.name, if (it.company.gone) c.textDim else c.text)
             }
         },
-        TableColumn("based", stringResource(Res.string.column_based), 110.dp, 2f, value = { r -> if (r.company.id == me) "" else r.home?.name?.lowercase() }) { r ->
+        TableColumn("owner", stringResource(Res.string.column_owner), 140.dp, 1.4f, value = { it.owner.lowercase() }) { r ->
+            if (r.owner.isNotEmpty()) SmallButton(r.owner, strong = false, enabled = true) { onOwner(r.company.id) }
+        },
+        TableColumn("feels", stringResource(Res.string.column_feels), 64.dp, 0.4f, value = { it.feeling?.feel }) { r ->
+            r.feeling?.let { Cell(feelingWord(it.feel), feelingColour(it.feel) ?: c.textDim) }
+        },
+        TableColumn("based", stringResource(Res.string.column_based), 90.dp, 2f, value = { r -> if (r.company.id == me) "" else r.home?.name?.lowercase() }) { r ->
             val home = r.home
             Cell(
                 when {
@@ -1269,8 +1280,8 @@ private fun CompanyTable(world: World, rows: List<CompanyRow>, settings: Setting
                 }, c.textDim,
             )
         },
-        TableColumn("value", stringResource(Res.string.stat_value), 92.dp, 1f, end = true, value = { r -> r.worth.takeIf { !r.company.gone } }) { if (!it.company.gone) MoneyCell(it.worth) },
-        TableColumn("money", stringResource(Res.string.stat_money), 92.dp, 1f, end = true, value = { r -> r.company.money.takeIf { !r.company.gone } }) { if (!it.company.gone) MoneyCell(it.company.money) },
+        TableColumn("value", stringResource(Res.string.stat_value), 84.dp, 1f, end = true, value = { r -> r.worth.takeIf { !r.company.gone } }) { if (!it.company.gone) MoneyCell(it.worth) },
+        TableColumn("money", stringResource(Res.string.stat_money), 84.dp, 1f, end = true, value = { r -> r.company.money.takeIf { !r.company.gone } }) { if (!it.company.gone) MoneyCell(it.company.money) },
         TableColumn("vehicles", stringResource(Res.string.stat_vehicles), 62.dp, end = true, value = { it.vehicles }) { if (!it.company.gone) Cell(Numbers.grouped(it.vehicles.toLong()), end = true) },
         TableColumn("stations", stringResource(Res.string.stat_stations), 62.dp, end = true, value = { it.stations }) { if (!it.company.gone) Cell(Numbers.grouped(it.stations.toLong()), end = true) },
         // Only with something to buy.
@@ -1288,7 +1299,7 @@ private fun CompanyTable(world: World, rows: List<CompanyRow>, settings: Setting
             }
         },
     )
-    Window(stringResource(Res.string.companies), onClose, Glyph.Briefcase, maxWidth = 860.dp, share = TABLE_SHARE, scrollable = false) {
+    Window(stringResource(Res.string.companies), onClose, Glyph.Briefcase, maxWidth = 1040.dp, share = TABLE_SHARE, scrollable = false) {
         Column(verticalArrangement = Arrangement.spacedBy(KitSpace.Gap)) {
             world.companies.getOrNull(me)?.takeIf { !it.gone }?.let { own ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1313,7 +1324,7 @@ private fun SmallButton(text: String, strong: Boolean, enabled: Boolean, onClick
         Modifier.heightIn(min = 26.dp).clip(RoundedCornerShape(6.dp)).background(if (enabled && strong) c.accent else c.button)
             .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(text, color = if (!enabled) c.textDim else if (strong) c.onAccent else c.text, style = KitType.Cell, maxLines = 1) }
+    ) { Text(text, color = if (!enabled) c.textDim else if (strong) c.onAccent else c.text, style = KitType.Cell, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
 }
 
 /** A field with the company's name and a button that renames it, if the name is new and no other company has it. */

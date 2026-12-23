@@ -131,6 +131,13 @@ class News(val kind: Int, val about: Int, val tick: Long) {
         const val MILESTONE = 47
         /** A decade has turned and each player's company has its [DecadeRow]; [News.about] is the year. */
         const val DECADE = 48
+        /** A contract's race won, or taken by a rival with nobody else after it, and one nobody won; [News.about] as for [CONTRACT_OFFERED]. */
+        const val RACE_WON = 49
+        const val RACE_NOBODY = 50
+        /** A rival has a grudge; [News.about] is the rival, the company it's against shifted up 8 and the [Why] shifted up 16. */
+        const val GRUDGE = 51
+        /** A rival opened its first railway, ship line or air route; [News.about] packed by [RivalMove]. */
+        const val RIVAL_MOVE = 52
 
         /** Whether [kind] is a weather warning packed by [Warning]. */
         fun isWarning(kind: Int) = kind in WARN_SNOW..WARN_COLD || kind in WARN_FIRE..WARN_THAW

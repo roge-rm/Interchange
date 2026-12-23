@@ -40,6 +40,8 @@ class Company(val id: Int, var name: String, var money: Long) {
     var founded = money
     /** Its insignia, [Insignia.BYTES] bytes; see-through all over until it's given one. */
     var insignia = ByteArray(Insignia.BYTES)
+    /** Who owns it, by [ownerName]; empty for a player's. Kept when it's gone, for old news. */
+    var owner = ""
     /**
      * Autorenew on, how many work months from the end of a vehicle's life it's renewed (before if negative), and the
      * money it keeps in hand. Off for a player's new company; rivals turn theirs on.
